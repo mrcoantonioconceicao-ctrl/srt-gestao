@@ -5,6 +5,7 @@ import { request } from "./api/client";
 import type { AuthUser } from "./auth/session";
 import MedicationsPage from "./features/medications/MedicationsPage";
 import CompliancePage from "./features/compliance/CompliancePage";
+import LoginPage from "./features/auth/LoginPage";
 import ShiftHandoverPage from "./features/shifts/ShiftHandoverPage";
 import ManagementPage from "./features/management/ManagementPage";
 
@@ -30,7 +31,7 @@ export default function App() {
   >("shifts");
 
   useEffect(() => {
-    if (session) return;
+    if (session || import.meta.env.VITE_DEV_AUTO_LOGIN !== "true") return;
 
     let cancelled = false;
 
@@ -80,7 +81,16 @@ export default function App() {
     return () => window.removeEventListener("srt-auth-expired", expireSession);
   }, []);
 
+  function handleLogin(value: AuthSession) {
+    saveSession(value);
+    setSession(value);
+  }
+
   if (!session) {
+    if (import.meta.env.VITE_DEV_AUTO_LOGIN !== "true") {
+      return <LoginPage onLogin={handleLogin} />;
+    }
+
     return (
       <main className="login-shell">
         <section className="login-card">
