@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::{
     application::ShiftRepository,
-    domain::{Evolution, Handover, Resident, Shift},
+    domain::{Evolution, Handover, Shift},
 };
 
 use super::audit::insert_audit;
@@ -21,18 +21,6 @@ impl PgShiftRepository {
 
 #[async_trait]
 impl ShiftRepository for PgShiftRepository {
-    async fn list_residents(&self, unit_id: Uuid) -> Result<Vec<Resident>, sqlx::Error> {
-        sqlx::query_as(
-            "SELECT id, unit_id, full_name, active
-             FROM residents
-             WHERE unit_id = $1 AND active = TRUE
-             ORDER BY full_name",
-        )
-        .bind(unit_id)
-        .fetch_all(&self.pool)
-        .await
-    }
-
     async fn list_shifts(
         &self,
         unit_id: Uuid,

@@ -15,6 +15,10 @@ impl Role {
             ProtectedWrite::Prescription | ProtectedWrite::Pas | ProtectedWrite::Attendance => {
                 matches!(self, Self::Coordinator | Self::TechnicalStaff)
             }
+            ProtectedWrite::ResidentManagement => {
+                matches!(self, Self::Coordinator | Self::TechnicalStaff)
+            }
+            ProtectedWrite::UserManagement => matches!(self, Self::Coordinator),
             ProtectedWrite::Handover
             | ProtectedWrite::Evolution
             | ProtectedWrite::Administration => true,
@@ -30,6 +34,8 @@ pub enum ProtectedWrite {
     Administration,
     Pas,
     Attendance,
+    ResidentManagement,
+    UserManagement,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -84,5 +90,11 @@ mod tests {
         assert!(!Role::Caregiver.can_write(ProtectedWrite::Attendance));
         assert!(Role::Coordinator.can_write(ProtectedWrite::Pas));
         assert!(Role::TechnicalStaff.can_write(ProtectedWrite::Attendance));
+        assert!(Role::Coordinator.can_write(ProtectedWrite::ResidentManagement));
+        assert!(Role::TechnicalStaff.can_write(ProtectedWrite::ResidentManagement));
+        assert!(!Role::Caregiver.can_write(ProtectedWrite::ResidentManagement));
+        assert!(Role::Coordinator.can_write(ProtectedWrite::UserManagement));
+        assert!(!Role::TechnicalStaff.can_write(ProtectedWrite::UserManagement));
+        assert!(!Role::Caregiver.can_write(ProtectedWrite::UserManagement));
     }
 }

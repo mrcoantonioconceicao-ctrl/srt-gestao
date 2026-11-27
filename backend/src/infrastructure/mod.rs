@@ -1,5 +1,6 @@
 mod audit;
 pub mod auth;
 pub mod compliance;
+pub mod management;
 pub mod medications;
 pub mod postgres;

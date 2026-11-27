@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     application::auth::{AuthError, LoginResponse},
-    domain::auth::{validate_unit_scope, AuthContext, ProtectedWrite},
+    domain::auth::{validate_unit_scope, AuthContext, ProtectedWrite, Role},
 };
 
 use super::routes::AppState;
@@ -51,6 +51,12 @@ pub async fn authenticate(
         .ok_or(AuthError::InvalidToken)?;
     let context = state.auth_service.decode_token(token)?;
 
+    if request.uri().path() == "/api/users"
+        && request.method() == axum::http::Method::GET
+        && !can_list_users(context.role)
+    {
+        return Err(AuthError::Forbidden);
+    }
     if let Some(resource) = write_resource(&request) {
         require_write(&context, resource)?;
     }
@@ -135,11 +141,23 @@ pub fn require_write(context: &AuthContext, resource: ProtectedWrite) -> Result<
     }
 }
 
+fn can_list_users(role: Role) -> bool {
+    role == Role::Coordinator
+}
+
 fn write_resource(request: &Request<Body>) -> Option<ProtectedWrite> {
     let path = request.uri().path();
     let method = request.method();
     match (method, path) {
         (&axum::http::Method::POST, "/api/compliance/pas") => Some(ProtectedWrite::Pas),
+        (&axum::http::Method::POST, "/api/residents") => Some(ProtectedWrite::ResidentManagement),
+        (&axum::http::Method::PATCH, path) if path.starts_with("/api/residents/") => {
+            Some(ProtectedWrite::ResidentManagement)
+        }
+        (&axum::http::Method::POST, "/api/users") => Some(ProtectedWrite::UserManagement),
+        (&axum::http::Method::PATCH, path) if path.starts_with("/api/users/") => {
+            Some(ProtectedWrite::UserManagement)
+        }
         (&axum::http::Method::PATCH, path) if path.ends_with("/complete") => {
             Some(ProtectedWrite::Pas)
         }
@@ -174,6 +192,8 @@ impl IntoResponse for AuthError {
             AuthError::Unauthorized => (StatusCode::UNAUTHORIZED, "credenciais inválidas"),
             AuthError::InvalidToken => (StatusCode::UNAUTHORIZED, "token inválido ou expirado"),
             AuthError::Forbidden => (StatusCode::FORBIDDEN, "acesso negado"),
+            AuthError::CurrentPasswordMismatch => (StatusCode::BAD_REQUEST, "senha atual inválida"),
+            AuthError::InvalidPassword(message) => (StatusCode::BAD_REQUEST, message),
             AuthError::InvalidUnit => (StatusCode::BAD_REQUEST, "unit_id inválido"),
             AuthError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload excede 1 MiB"),
             AuthError::InvalidConfiguration
@@ -196,7 +216,7 @@ mod tests {
     use axum::{http::StatusCode, response::IntoResponse};
     use uuid::Uuid;
 
-    use super::{require_write, AuthError};
+    use super::{can_list_users, require_write, AuthError};
     use crate::domain::auth::{validate_unit_scope, AuthContext, ProtectedWrite, Role};
 
     #[test]
@@ -221,5 +241,12 @@ mod tests {
         let error = require_write(&context, ProtectedWrite::Prescription)
             .expect_err("caregivers cannot create prescriptions");
         assert_eq!(error.into_response().status(), StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn only_coordinators_can_list_unit_users() {
+        assert!(can_list_users(Role::Coordinator));
+        assert!(!can_list_users(Role::TechnicalStaff));
+        assert!(!can_list_users(Role::Caregiver));
     }
 }

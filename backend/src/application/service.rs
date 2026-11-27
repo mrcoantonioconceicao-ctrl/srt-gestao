@@ -5,7 +5,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use super::ShiftRepository;
-use crate::domain::{Evolution, Handover, Resident, Shift};
+use crate::domain::{Evolution, Handover, Shift};
 
 #[derive(Debug, Error)]
 pub enum AppError {
@@ -35,10 +35,6 @@ pub struct ShiftService {
 impl ShiftService {
     pub fn new(repository: Arc<dyn ShiftRepository>) -> Self {
         Self { repository }
-    }
-
-    pub async fn list_residents(&self, unit_id: Uuid) -> Result<Vec<Resident>, AppError> {
-        Ok(self.repository.list_residents(unit_id).await?)
     }
 
     pub async fn list_shifts(

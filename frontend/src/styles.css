@@ -151,6 +151,23 @@ h2 { margin: 0; color: #2c3d34; font-size: 17px; letter-spacing: -.025em; }
 .button-secondary:hover:not(:disabled) { background: #edf3ee; }
 .table-sort-button { border: 0; padding: 0; color: inherit; background: transparent; cursor: pointer; font-size: inherit; font-weight: 700; white-space: nowrap; }
 .table-sort-button:hover { color: #397c5e; }
+.management-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.management-grid > .card { min-width: 0; }
+.management-grid .card form { gap: 13px; }
+.management-wide { grid-column: 1 / -1; }
+.management-form { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; }
+.management-form .button { min-height: 38px; }
+.management-actions { display: grid; gap: 14px; padding: 18px 21px 20px; }
+.button-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.management-metrics { margin: 0; color: #748178; font-size: 11px; }
+.management-list { border-top: 1px solid #eef1ee; }
+.management-list-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(140px, .7fr) auto auto; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #f0f3f0; }
+.management-list-row:last-child { border-bottom: 0; }
+.management-list-row > div { display: grid; gap: 4px; min-width: 0; }
+.management-list-row > div strong { color: #344a3c; font-size: 12px; }
+.management-list-row > div span { color: #849188; font-size: 10px; overflow-wrap: anywhere; }
+.compact-field { min-width: 130px; }
+.compact-field select { padding: 7px; }
 
 @media (max-width: 760px) {
   .page-shell { padding: 0 18px 24px; }
@@ -165,6 +182,11 @@ h2 { margin: 0; color: #2c3d34; font-size: 17px; letter-spacing: -.025em; }
   .prescription-grid { grid-template-columns: 1fr; }
   .compliance-table-heading { align-items: stretch; flex-direction: column; }
   .professional-role-field { width: 100%; }
+  .management-grid { grid-template-columns: 1fr; }
+  .management-wide { grid-column: auto; }
+  .management-form { grid-template-columns: 1fr 1fr; }
+  .management-list-row { grid-template-columns: minmax(140px, 1fr) auto; }
+  .management-list-row .compact-field { grid-column: 1; }
 }
 
 @media (max-width: 440px) {
@@ -183,4 +205,17 @@ h2 { margin: 0; color: #2c3d34; font-size: 17px; letter-spacing: -.025em; }
   .medication-indicators { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .indicator-card { min-height: 82px; padding: 12px; }
   .compliance-indicators { grid-template-columns: 1fr; }
+  .management-form { grid-template-columns: 1fr; }
+  .management-list-row { gap: 8px; padding-right: 13px; padding-left: 13px; }
+  .management-list-row .button { grid-column: 1 / -1; }
+}
+
+@media print {
+  body { min-width: auto; background: #fff; }
+  .module-navigation, .session-header, .no-print, .management-page .topbar { display: none !important; }
+  .page-shell { max-width: none; padding: 0; }
+  .page-heading { padding: 0 0 16px; }
+  .management-grid { display: block; }
+  .management-grid > .card { margin: 0 0 14px; box-shadow: none; break-inside: avoid; }
+  .management-list-row { grid-template-columns: 1fr auto; }
 }

@@ -2,11 +2,10 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use uuid::Uuid;
 
-use crate::domain::{Evolution, Handover, Resident, Shift};
+use crate::domain::{Evolution, Handover, Shift};
 
 #[async_trait]
 pub trait ShiftRepository: Send + Sync {
-    async fn list_residents(&self, unit_id: Uuid) -> Result<Vec<Resident>, sqlx::Error>;
     async fn list_shifts(&self, unit_id: Uuid, date: NaiveDate) -> Result<Vec<Shift>, sqlx::Error>;
     async fn list_handovers(
         &self,

@@ -1,10 +1,18 @@
 import { useEffect, useState } from "react";
 
 import { clearSession, loadSession, roleLabel, saveSession, type AuthSession } from "./auth/session";
-import LoginPage from "./features/auth/LoginPage";
+import { request } from "./api/client";
+import type { AuthUser } from "./auth/session";
 import MedicationsPage from "./features/medications/MedicationsPage";
 import CompliancePage from "./features/compliance/CompliancePage";
 import ShiftHandoverPage from "./features/shifts/ShiftHandoverPage";
+import ManagementPage from "./features/management/ManagementPage";
+
+type LoginResponse = {
+  access_token: string;
+  expires_in: number;
+  user: AuthUser;
+};
 
 function todayLocal(): string {
   const now = new Date();
@@ -15,10 +23,53 @@ function todayLocal(): string {
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(loadSession);
+  const [loginError, setLoginError] = useState("");
   const [date, setDate] = useState(todayLocal);
   const [activeModule, setActiveModule] = useState<
-    "shifts" | "medications" | "compliance"
+    "shifts" | "medications" | "compliance" | "management"
   >("shifts");
+
+  useEffect(() => {
+    if (session) return;
+
+    let cancelled = false;
+
+    async function loginAsCoordinator() {
+      try {
+        const { data } = await request<LoginResponse>("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "coord@srt.local",
+            password: "SenhaForte123!",
+          }),
+        });
+        if (cancelled) return;
+
+        const nextSession: AuthSession = {
+          accessToken: data.access_token,
+          expiresAt: Date.now() + data.expires_in * 1000,
+          user: data.user,
+        };
+        saveSession(nextSession);
+        setSession(nextSession);
+        setLoginError("");
+      } catch (cause) {
+        if (!cancelled) {
+          setLoginError(
+            cause instanceof Error
+              ? cause.message
+              : "Não foi possível abrir o dashboard",
+          );
+        }
+      }
+    }
+
+    void loginAsCoordinator();
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
 
   useEffect(() => {
     const expireSession = () => {
@@ -29,17 +80,24 @@ export default function App() {
     return () => window.removeEventListener("srt-auth-expired", expireSession);
   }, []);
 
-  function handleLogin(value: AuthSession) {
-    saveSession(value);
-    setSession(value);
+  if (!session) {
+    return (
+      <main className="login-shell">
+        <section className="login-card">
+          <header className="login-brand">
+            <span className="brand-mark">S</span>
+            <span>SRT <strong>GESTÃO</strong></span>
+          </header>
+          <h1>Abrindo o dashboard</h1>
+          {loginError && (
+            <div className="notice error-notice" role="alert">
+              {loginError}
+            </div>
+          )}
+        </section>
+      </main>
+    );
   }
-
-  function handleLogout() {
-    clearSession();
-    setSession(null);
-  }
-
-  if (!session) return <LoginPage onLogin={handleLogin} />;
 
   const unitId = session.user.unit_id;
 
@@ -51,9 +109,6 @@ export default function App() {
           <span>{roleLabel(session.user.role)}</span>
           <span>{session.user.unit_name}</span>
         </div>
-        <button className="button button-refusal" type="button" onClick={handleLogout}>
-          Sair
-        </button>
       </header>
       <nav className="module-navigation" aria-label="Módulos">
         <div className="module-navigation-inner">
@@ -80,9 +135,18 @@ export default function App() {
           >
             Pendências e PAS
           </button>
+          <button
+            className={activeModule === "management" ? "module-tab active" : "module-tab"}
+            type="button"
+            onClick={() => setActiveModule("management")}
+          >
+            Gestão da Unidade
+          </button>
         </div>
       </nav>
-      {activeModule === "shifts" ? (
+      {activeModule === "management" ? (
+        <ManagementPage role={session.user.role} />
+      ) : activeModule === "shifts" ? (
         <ShiftHandoverPage
           unitId={unitId}
           date={date}

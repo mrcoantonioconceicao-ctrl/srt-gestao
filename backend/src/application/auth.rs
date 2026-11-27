@@ -20,6 +20,10 @@ pub enum AuthError {
     InvalidToken,
     #[error("acesso negado")]
     Forbidden,
+    #[error("senha atual inválida")]
+    CurrentPasswordMismatch,
+    #[error("{0}")]
+    InvalidPassword(&'static str),
     #[error("unit_id inválido")]
     InvalidUnit,
     #[error("payload excede o limite permitido")]
@@ -65,6 +69,18 @@ pub trait AuthRepository: Send + Sync {
         &self,
         normalized_email: &str,
     ) -> Result<Option<AuthUserRecord>, AuthError>;
+    async fn find_user_by_id(
+        &self,
+        user_id: Uuid,
+        unit_id: Uuid,
+    ) -> Result<Option<AuthUserRecord>, AuthError>;
+    async fn update_password(
+        &self,
+        user_id: Uuid,
+        unit_id: Uuid,
+        current_hash: &str,
+        new_hash: &str,
+    ) -> Result<bool, AuthError>;
     async fn record_login(&self, attempt: LoginAttempt) -> Result<(), AuthError>;
 }
 
@@ -220,6 +236,45 @@ impl AuthService {
         })
     }
 
+    pub async fn change_password(
+        &self,
+        context: &AuthContext,
+        current_password: &str,
+        new_password: &str,
+    ) -> Result<(), AuthError> {
+        if new_password.chars().count() < 10 || new_password.len() > 1024 {
+            return Err(AuthError::InvalidPassword(
+                "a nova senha deve ter no mínimo 10 caracteres e no máximo 1024 bytes",
+            ));
+        }
+        if current_password.is_empty() || current_password.len() > 1024 {
+            return Err(AuthError::InvalidPassword("senha atual inválida"));
+        }
+        let record = self
+            .repository
+            .find_user_by_id(context.user_id(), context.unit_id)
+            .await?
+            .filter(|record| record.active)
+            .ok_or(AuthError::Unauthorized)?;
+        let parsed_hash = PasswordHash::new(&record.password_hash)
+            .map_err(|error| AuthError::PasswordHash(format!("{error:?}")))?;
+        if Argon2::default()
+            .verify_password(current_password.as_bytes(), &parsed_hash)
+            .is_err()
+        {
+            return Err(AuthError::CurrentPasswordMismatch);
+        }
+        let new_hash = hash_password(new_password)?;
+        let updated = self
+            .repository
+            .update_password(record.id, record.unit_id, &record.password_hash, &new_hash)
+            .await?;
+        if !updated {
+            return Err(AuthError::CurrentPasswordMismatch);
+        }
+        Ok(())
+    }
+
     pub fn decode_token(&self, token: &str) -> Result<AuthContext, AuthError> {
         let mut validation = Validation::new(Algorithm::HS256);
         validation.algorithms = vec![Algorithm::HS256];
@@ -235,6 +290,13 @@ impl AuthService {
             exp: claims.exp,
         })
     }
+}
+
+pub fn hash_password(password: &str) -> Result<String, AuthError> {
+    Argon2::default()
+        .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
+        .map(|hash| hash.to_string())
+        .map_err(|error| AuthError::PasswordHash(format!("{error:?}")))
 }
 
 fn parse_role(value: &str) -> Result<Role, AuthError> {
@@ -279,6 +341,24 @@ mod tests {
             }))
         }
 
+        async fn find_user_by_id(
+            &self,
+            _: Uuid,
+            _: Uuid,
+        ) -> Result<Option<super::AuthUserRecord>, AuthError> {
+            unreachable!("login test does not access users by id")
+        }
+
+        async fn update_password(
+            &self,
+            _: Uuid,
+            _: Uuid,
+            _: &str,
+            _: &str,
+        ) -> Result<bool, AuthError> {
+            unreachable!("login test does not change passwords")
+        }
+
         async fn record_login(&self, _: LoginAttempt) -> Result<(), AuthError> {
             Ok(())
         }
@@ -293,6 +373,24 @@ mod tests {
             _: &str,
         ) -> Result<Option<super::AuthUserRecord>, AuthError> {
             unreachable!("token tests do not access the repository")
+        }
+
+        async fn find_user_by_id(
+            &self,
+            _: Uuid,
+            _: Uuid,
+        ) -> Result<Option<super::AuthUserRecord>, AuthError> {
+            unreachable!("token tests do not access the repository")
+        }
+
+        async fn update_password(
+            &self,
+            _: Uuid,
+            _: Uuid,
+            _: &str,
+            _: &str,
+        ) -> Result<bool, AuthError> {
+            unreachable!("token tests do not change passwords")
         }
 
         async fn record_login(&self, _: LoginAttempt) -> Result<(), AuthError> {

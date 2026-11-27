@@ -91,7 +91,7 @@ export default function ShiftHandoverPage({
     ])
       .then(([residentResult, shiftResult]) => {
         if (!active) return;
-        setResidents(residentResult.data);
+        setResidents(residentResult.data.filter((resident) => resident.active));
         setShifts(shiftResult.data);
         setShiftId((current) =>
           shiftResult.data.some((shift) => shift.id === current)
@@ -345,7 +345,7 @@ export default function ShiftHandoverPage({
                 {residents.length === 0 && <option value="">Sem moradores ativos</option>}
                 {residents.map((resident) => (
                   <option key={resident.id} value={resident.id}>
-                    {resident.full_name}
+                    {resident.name}
                   </option>
                 ))}
               </select>
@@ -384,7 +384,7 @@ export default function ShiftHandoverPage({
               return (
                 <div className="record" key={evolution.id}>
                   <time>{formatDateTime(evolution.occurred_at)}</time>
-                  <strong>{resident?.full_name ?? "Morador(a)"}</strong>
+                  <strong>{resident?.name ?? "Morador(a)"}</strong>
                   <p>{evolution.content}</p>
                 </div>
               );

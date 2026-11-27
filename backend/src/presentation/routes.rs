@@ -13,8 +13,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::{
-    auth::AuthService, compliance::ComplianceService, medications::MedicationService, AppError,
-    ShiftService,
+    auth::AuthService, compliance::ComplianceService, management::ManagementService,
+    medications::MedicationService, AppError, ShiftService,
 };
 use crate::domain::auth::AuthContext;
 
@@ -30,6 +30,7 @@ pub(super) struct AppState {
     pub(super) medication_service: Arc<MedicationService>,
     pub(super) compliance_service: Arc<ComplianceService>,
     pub(super) auth_service: Arc<AuthService>,
+    pub(super) management_service: Arc<ManagementService>,
     pub(super) pool: PgPool,
 }
 
@@ -38,6 +39,7 @@ pub fn router(
     medication_service: Arc<MedicationService>,
     compliance_service: Arc<ComplianceService>,
     auth_service: Arc<AuthService>,
+    management_service: Arc<ManagementService>,
     pool: PgPool,
 ) -> Router {
     let state = AppState {
@@ -45,13 +47,37 @@ pub fn router(
         medication_service,
         compliance_service,
         auth_service,
+        management_service,
         pool,
     };
     let public_routes = Router::<AppState>::new()
         .route("/health", get(health::health))
         .route("/api/auth/login", axum::routing::post(super::auth::login));
     let protected_routes = Router::<AppState>::new()
-        .route("/api/residents", get(list_residents))
+        .route(
+            "/api/residents",
+            get(super::management::list_residents).post(super::management::create_resident),
+        )
+        .route(
+            "/api/residents/{resident_id}",
+            patch(super::management::update_resident),
+        )
+        .route(
+            "/api/users",
+            get(super::management::list_users).post(super::management::create_user),
+        )
+        .route(
+            "/api/users/{user_id}/status",
+            patch(super::management::update_user_status),
+        )
+        .route(
+            "/api/auth/change-password",
+            axum::routing::post(super::management::change_password),
+        )
+        .route(
+            "/api/reports/operational.csv",
+            get(super::management::operational_report),
+        )
         .route("/api/shifts", get(list_shifts))
         .route(
             "/api/shifts/{shift_id}/handovers",
@@ -98,19 +124,6 @@ impl FromRef<AppState> for PgPool {
     fn from_ref(state: &AppState) -> Self {
         state.pool.clone()
     }
-}
-
-async fn list_residents(
-    State(state): State<AppState>,
-    Query(query): Query<UnitQuery>,
-    Extension(auth): Extension<AuthContext>,
-) -> Result<impl IntoResponse, AppError> {
-    Ok(Json(
-        state
-            .service
-            .list_residents(query.unit_id.unwrap_or(auth.unit_id))
-            .await?,
-    ))
 }
 
 async fn list_shifts(

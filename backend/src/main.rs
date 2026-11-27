@@ -9,6 +9,7 @@ use std::{error::Error, net::SocketAddr, sync::Arc};
 
 use infrastructure::auth::PgAuthRepository;
 use infrastructure::compliance::PgComplianceRepository;
+use infrastructure::management::PgManagementRepository;
 use infrastructure::medications::PgMedicationRepository;
 use infrastructure::postgres::PgShiftRepository;
 use sqlx::postgres::PgPoolOptions;
@@ -50,17 +51,26 @@ async fn main() -> Result<(), Box<dyn Error>> {
         config.jwt_secret,
         config.jwt_ttl_seconds,
     )?);
-    let origin = config.frontend_origin.parse::<axum::http::HeaderValue>()?;
+    let management_repository = Arc::new(PgManagementRepository::new(pool.clone()));
+    let management_service = Arc::new(application::management::ManagementService::new(
+        management_repository,
+    ));
+    let origins = config
+        .frontend_origins
+        .iter()
+        .map(|origin| origin.parse::<axum::http::HeaderValue>())
+        .collect::<Result<Vec<_>, _>>()?;
     let app = presentation::router(
         service,
         medication_service,
         compliance_service,
         auth_service,
+        management_service,
         pool,
     )
     .layer(
         CorsLayer::new()
-            .allow_origin(origin)
+            .allow_origin(origins)
             .allow_methods([
                 axum::http::Method::GET,
                 axum::http::Method::POST,

@@ -87,3 +87,61 @@ export async function request<T>(
 
   return { data: data as T, metrics };
 }
+
+export async function download(
+  path: string,
+  options: RequestInit = {},
+): Promise<ApiResult<Blob>> {
+  const startedAt = performance.now();
+  const requestPayloadBytes = options.body
+    ? new TextEncoder().encode(options.body.toString()).byteLength
+    : 0;
+  const headers = new Headers(options.headers);
+  const token = accessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  let response: Response;
+  let blob: Blob;
+  try {
+    response = await fetch(`${apiUrl}${path}`, { ...options, headers });
+    blob = await response.blob();
+  } catch (error) {
+    throw new ApiError(
+      error instanceof Error ? error.message : "Falha de comunicação com a API",
+      {
+        responseMs: performance.now() - startedAt,
+        requestPayloadBytes,
+        responsePayloadBytes: 0,
+      },
+    );
+  }
+
+  const metrics = {
+    responseMs: performance.now() - startedAt,
+    requestPayloadBytes,
+    responsePayloadBytes: blob.size,
+  };
+  if (response.status === 401) {
+    clearSession();
+    window.dispatchEvent(new Event("srt-auth-expired"));
+  }
+  if (!response.ok) {
+    const raw = await blob.text();
+    let message = `Falha HTTP ${response.status}`;
+    try {
+      const data: unknown = raw ? JSON.parse(raw) : null;
+      if (
+        typeof data === "object" &&
+        data !== null &&
+        "error" in data &&
+        typeof data.error === "string"
+      ) {
+        message = data.error;
+      }
+    } catch {
+      // Keep the HTTP status when the server does not return a JSON error.
+    }
+    throw new ApiError(message, metrics);
+  }
+  return { data: blob, metrics };
+}

@@ -1,7 +1,8 @@
 export type Resident = {
   id: string;
-  unit_id: string;
-  full_name: string;
+  name: string;
+  admitted_at: string | null;
+  current_phase: string;
   active: boolean;
 };
 

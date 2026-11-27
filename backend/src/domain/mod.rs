@@ -4,14 +4,6 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 #[derive(Debug, Serialize, FromRow)]
-pub struct Resident {
-    pub id: Uuid,
-    pub unit_id: Uuid,
-    pub full_name: String,
-    pub active: bool,
-}
-
-#[derive(Debug, Serialize, FromRow)]
 pub struct Shift {
     pub id: Uuid,
     pub unit_id: Uuid,
