@@ -1,0 +1,152 @@
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::{
+    application::compliance::{CompletePasInput, CreateAttendanceInput, CreatePasInput},
+    application::medications::{AdministrationInput, PrescriptionInput},
+    domain::compliance::PasPlanType,
+    domain::medications::{AdministrationStatus, PrescriptionStatus},
+};
+
+#[derive(Deserialize)]
+pub struct UnitQuery {
+    pub unit_id: Uuid,
+}
+
+#[derive(Deserialize)]
+pub struct PasPlanWrite {
+    pub unit_id: Uuid,
+    pub resident_id: Uuid,
+    pub plan_type: PasPlanType,
+    pub due_date: NaiveDate,
+    pub summary: Option<String>,
+    pub responsible_name: String,
+    pub recorded_by: Option<Uuid>,
+}
+
+impl From<PasPlanWrite> for CreatePasInput {
+    fn from(value: PasPlanWrite) -> Self {
+        Self {
+            resident_id: value.resident_id,
+            plan_type: value.plan_type,
+            due_date: value.due_date,
+            summary: value.summary,
+            responsible_name: value.responsible_name,
+            recorded_by: value.recorded_by,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct CompletePasWrite {
+    pub unit_id: Uuid,
+    pub summary: Option<String>,
+    pub recorded_by: Option<Uuid>,
+}
+
+impl From<CompletePasWrite> for CompletePasInput {
+    fn from(value: CompletePasWrite) -> Self {
+        Self {
+            summary: value.summary,
+            recorded_by: value.recorded_by,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct TechnicalAttendanceWrite {
+    pub unit_id: Uuid,
+    pub resident_id: Uuid,
+    pub attended_at: DateTime<Utc>,
+    pub professional_role: String,
+    pub notes: Option<String>,
+    pub recorded_by: Option<Uuid>,
+}
+
+impl From<TechnicalAttendanceWrite> for CreateAttendanceInput {
+    fn from(value: TechnicalAttendanceWrite) -> Self {
+        Self {
+            resident_id: value.resident_id,
+            attended_at: value.attended_at,
+            professional_role: value.professional_role,
+            notes: value.notes,
+            recorded_by: value.recorded_by,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ShiftQuery {
+    pub unit_id: Uuid,
+    pub date: chrono::NaiveDate,
+}
+
+#[derive(Deserialize)]
+pub struct CreateHandover {
+    pub unit_id: Uuid,
+    pub author_id: Option<Uuid>,
+    pub content: String,
+}
+
+#[derive(Deserialize)]
+pub struct CreateEvolution {
+    pub unit_id: Uuid,
+    pub resident_id: Uuid,
+    pub author_id: Option<Uuid>,
+    pub content: String,
+}
+
+#[derive(Deserialize)]
+pub struct PrescriptionWrite {
+    pub unit_id: Uuid,
+    pub resident_id: Uuid,
+    pub medication_name: String,
+    pub dosage: String,
+    pub posology: String,
+    pub expires_at: NaiveDate,
+    pub stock_quantity: i32,
+    pub low_stock_threshold: i32,
+    pub alert_expiration: bool,
+    pub status: Option<PrescriptionStatus>,
+    pub recorded_by: Option<Uuid>,
+}
+
+impl PrescriptionWrite {
+    pub fn into_input(self, default_status: PrescriptionStatus) -> PrescriptionInput {
+        PrescriptionInput {
+            resident_id: self.resident_id,
+            medication_name: self.medication_name,
+            dosage: self.dosage,
+            posology: self.posology,
+            expires_at: self.expires_at,
+            stock_quantity: self.stock_quantity,
+            low_stock_threshold: self.low_stock_threshold,
+            alert_expiration: self.alert_expiration,
+            status: self.status.unwrap_or(default_status),
+            recorded_by: self.recorded_by,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RegisterAdministration {
+    pub unit_id: Uuid,
+    pub scheduled_at: DateTime<Utc>,
+    pub administered_at: Option<DateTime<Utc>>,
+    pub status: AdministrationStatus,
+    pub notes: Option<String>,
+    pub recorded_by: Option<Uuid>,
+}
+
+impl From<RegisterAdministration> for AdministrationInput {
+    fn from(value: RegisterAdministration) -> Self {
+        Self {
+            scheduled_at: value.scheduled_at,
+            administered_at: value.administered_at,
+            status: value.status,
+            notes: value.notes,
+            recorded_by: value.recorded_by,
+        }
+    }
+}

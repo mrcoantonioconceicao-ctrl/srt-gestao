@@ -1,0 +1,79 @@
+use axum::{
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::application::compliance::ComplianceError;
+
+use super::{
+    dto::{CompletePasWrite, PasPlanWrite, TechnicalAttendanceWrite, UnitQuery},
+    routes::AppState,
+};
+
+pub async fn dashboard(
+    State(state): State<AppState>,
+    Query(query): Query<UnitQuery>,
+) -> Result<impl IntoResponse, ComplianceError> {
+    Ok(Json(
+        state.compliance_service.dashboard(query.unit_id).await?,
+    ))
+}
+
+pub async fn create_pas(
+    State(state): State<AppState>,
+    Json(input): Json<PasPlanWrite>,
+) -> Result<impl IntoResponse, ComplianceError> {
+    let plan = state
+        .compliance_service
+        .create_pas(input.unit_id, input.into())
+        .await?;
+    Ok((StatusCode::CREATED, Json(plan)))
+}
+
+pub async fn complete_pas(
+    State(state): State<AppState>,
+    Path(pas_id): Path<Uuid>,
+    Json(input): Json<CompletePasWrite>,
+) -> Result<impl IntoResponse, ComplianceError> {
+    let plan = state
+        .compliance_service
+        .complete_pas(input.unit_id, pas_id, input.into())
+        .await?;
+    Ok(Json(plan))
+}
+
+pub async fn create_attendance(
+    State(state): State<AppState>,
+    Json(input): Json<TechnicalAttendanceWrite>,
+) -> Result<impl IntoResponse, ComplianceError> {
+    let attendance = state
+        .compliance_service
+        .create_attendance(input.unit_id, input.into())
+        .await?;
+    Ok((StatusCode::CREATED, Json(attendance)))
+}
+
+impl IntoResponse for ComplianceError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            ComplianceError::InvalidInput(message) => (StatusCode::BAD_REQUEST, message),
+            ComplianceError::NotFound => (
+                StatusCode::NOT_FOUND,
+                "residente ou plano não encontrado nesta unidade",
+            ),
+            ComplianceError::AlreadyCompleted => (StatusCode::CONFLICT, "o PAS já está concluído"),
+            ComplianceError::Database(error) => {
+                tracing::error!(%error, "compliance database request failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "erro interno ao processar pendência",
+                )
+            }
+        };
+        (status, Json(json!({ "error": message }))).into_response()
+    }
+}

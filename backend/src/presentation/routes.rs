@@ -1,0 +1,179 @@
+use std::sync::Arc;
+
+use axum::{
+    extract::{FromRef, Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, patch, post},
+    Json, Router,
+};
+use serde_json::json;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::application::{
+    compliance::ComplianceService, medications::MedicationService, AppError, ShiftService,
+};
+
+use super::{
+    compliance as compliance_routes,
+    dto::{CreateEvolution, CreateHandover, ShiftQuery, UnitQuery},
+    health, medications as medication_routes,
+};
+
+#[derive(Clone)]
+pub(super) struct AppState {
+    pub(super) service: Arc<ShiftService>,
+    pub(super) medication_service: Arc<MedicationService>,
+    pub(super) compliance_service: Arc<ComplianceService>,
+    pub(super) pool: PgPool,
+}
+
+pub fn router(
+    service: Arc<ShiftService>,
+    medication_service: Arc<MedicationService>,
+    compliance_service: Arc<ComplianceService>,
+    pool: PgPool,
+) -> Router {
+    let state = AppState {
+        service,
+        medication_service,
+        compliance_service,
+        pool,
+    };
+    Router::<AppState>::new()
+        .route("/health", get(health::health))
+        .route("/api/residents", get(list_residents))
+        .route("/api/shifts", get(list_shifts))
+        .route(
+            "/api/shifts/{shift_id}/handovers",
+            get(list_handovers).post(create_handover),
+        )
+        .route(
+            "/api/shifts/{shift_id}/evolutions",
+            get(list_evolutions).post(create_evolution),
+        )
+        .route("/api/medications", get(medication_routes::dashboard))
+        .route(
+            "/api/compliance/dashboard",
+            get(compliance_routes::dashboard),
+        )
+        .route("/api/compliance/pas", post(compliance_routes::create_pas))
+        .route(
+            "/api/compliance/pas/{pas_id}/complete",
+            patch(compliance_routes::complete_pas),
+        )
+        .route(
+            "/api/compliance/attendances",
+            post(compliance_routes::create_attendance),
+        )
+        .route(
+            "/api/medications/prescriptions",
+            axum::routing::post(medication_routes::create_prescription),
+        )
+        .route(
+            "/api/medications/prescriptions/{prescription_id}",
+            axum::routing::put(medication_routes::update_prescription),
+        )
+        .route(
+            "/api/medications/prescriptions/{prescription_id}/administrations",
+            axum::routing::post(medication_routes::register_administration),
+        )
+        .with_state(state)
+}
+
+impl FromRef<AppState> for PgPool {
+    fn from_ref(state: &AppState) -> Self {
+        state.pool.clone()
+    }
+}
+
+async fn list_residents(
+    State(state): State<AppState>,
+    Query(query): Query<UnitQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    Ok(Json(state.service.list_residents(query.unit_id).await?))
+}
+
+async fn list_shifts(
+    State(state): State<AppState>,
+    Query(query): Query<ShiftQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    Ok(Json(
+        state.service.list_shifts(query.unit_id, query.date).await?,
+    ))
+}
+
+async fn list_handovers(
+    State(state): State<AppState>,
+    Path(shift_id): Path<Uuid>,
+    Query(query): Query<UnitQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    Ok(Json(
+        state
+            .service
+            .list_handovers(query.unit_id, shift_id)
+            .await?,
+    ))
+}
+
+async fn create_handover(
+    State(state): State<AppState>,
+    Path(shift_id): Path<Uuid>,
+    Json(input): Json<CreateHandover>,
+) -> Result<impl IntoResponse, AppError> {
+    let result = state
+        .service
+        .create_handover(input.unit_id, shift_id, input.author_id, input.content)
+        .await?;
+    Ok((StatusCode::CREATED, Json(result)))
+}
+
+async fn list_evolutions(
+    State(state): State<AppState>,
+    Path(shift_id): Path<Uuid>,
+    Query(query): Query<UnitQuery>,
+) -> Result<impl IntoResponse, AppError> {
+    Ok(Json(
+        state
+            .service
+            .list_evolutions(query.unit_id, shift_id)
+            .await?,
+    ))
+}
+
+async fn create_evolution(
+    State(state): State<AppState>,
+    Path(shift_id): Path<Uuid>,
+    Json(input): Json<CreateEvolution>,
+) -> Result<impl IntoResponse, AppError> {
+    let result = state
+        .service
+        .create_evolution(
+            input.unit_id,
+            shift_id,
+            input.resident_id,
+            input.author_id,
+            input.content,
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(result)))
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            AppError::EmptyContent => (StatusCode::BAD_REQUEST, "conteúdo obrigatório".to_owned()),
+            AppError::ContentTooLong => (
+                StatusCode::BAD_REQUEST,
+                "conteúdo excede o limite de 10000 bytes".to_owned(),
+            ),
+            AppError::NotFound => (StatusCode::NOT_FOUND, self.to_string()),
+            AppError::Database(error) => {
+                tracing::error!(%error, "database request failed");
+                (StatusCode::INTERNAL_SERVER_ERROR, "erro interno".to_owned())
+            }
+        };
+        (status, Json(json!({ "error": message }))).into_response()
+    }
+}
