@@ -1,19 +1,58 @@
-# SRT Gestão — Operação SRT
+# SRT Gestão
 
-MVP local para passagem de turno/evoluções, controle de medicações/receitas e
-pendências/PAS, com autenticação JWT, perfis RBAC e isolamento de unidade.
-Ainda é um MVP: não o exponha publicamente nem use dados reais de saúde sem
-revisão de segurança, privacidade, operação e infraestrutura.
+MVP local para gestão operacional de Serviço Residencial Terapêutico (SRT),
+com módulos de turnos, evoluções, medicação, conformidade e gestão da unidade.
+O sistema ainda requer revisão de segurança, privacidade e operação antes de
+qualquer exposição pública ou uso com dados reais de saúde.
 
-## Requisitos
+## Visão geral e arquitetura
+
+- **Backend:** Rust, Axum, Tokio, SQLx e PostgreSQL.
+- **Frontend:** React, TypeScript e Vite.
+- **Organização:** DDD tático enxuto, com camadas `domain`,
+  `application`, `infrastructure` e `presentation`.
+- **Multi-tenant:** os dados são escopados por `unit_id`. A unidade é obtida
+  do JWT; uma unidade divergente enviada na requisição é rejeitada (`403`).
+- **Autenticação e autorização:** JWT HS256; senhas armazenadas com Argon2id;
+  RBAC com os perfis `coordinator`, `technical_staff` e `caregiver`.
+- **Auditoria:** `audit_logs` é append-only, protegido por trigger contra
+  `UPDATE`/`DELETE` e por permissões de banco. A aplicação registra operações
+  relevantes sem incluir senhas ou hashes.
+
+Em linhas gerais, o coordenador administra a unidade; a equipe técnica acessa
+turnos, evoluções, receitas, PAS e atendimentos técnicos; o cuidador consulta
+turnos, medicações e pendências e registra passagens, evoluções e administração
+ou recusa de doses. A autorização também é aplicada no backend; ocultar ações
+na interface não substitui esses controles.
+
+## Módulos implementados
+
+1. **Turno e Evoluções:** consulta de turnos, passagem de turno e registro de
+   evoluções.
+2. **Medicações e Receitas:** prescrições, administrações/recusas, indicadores
+   e alertas de vencimento e estoque. A baixa de estoque ocorre de forma
+   transacional e só para doses administradas.
+3. **Pendências e PAS:** painel por unidade para PAS inicial/periódico e
+   atendimentos técnicos. PAS periódico atrasado em **5 dias ou mais** é
+   crítico; ausência de atendimento técnico por **mais de 30 dias** gera alerta.
+4. **Autenticação e isolamento:** login, JWT, RBAC e isolamento estrito por
+   `unit_id`.
+5. **Gestão da Unidade:** cadastro/atualização de moradores, gestão de usuários
+   pelo coordenador, troca da própria senha, auditoria da migration `008` e
+   exportação do relatório operacional em CSV.
+
+## Execução local
+
+### Requisitos
 
 - Rust e Cargo
-- PostgreSQL
+- PostgreSQL (neste workspace, porta `5433`)
 - Node.js e npm
 
-## Banco de dados
+### 1. Criar banco e aplicar migrations
 
-Crie papéis separados para migração e execução (substitua as senhas localmente):
+Crie papéis separados para migrations e execução da aplicação. Use senhas
+locais fortes e não as inclua no Git:
 
 ```sql
 CREATE ROLE srt_migrator LOGIN PASSWORD 'senha-local-do-migrator';
@@ -21,32 +60,19 @@ CREATE ROLE srt_app LOGIN PASSWORD 'senha-local-da-aplicacao';
 CREATE DATABASE srt_gestao OWNER srt_migrator;
 ```
 
-Execute a migration como `srt_migrator`:
+Execute no PostgreSQL em `127.0.0.1:5433`. As migrations `001` a `008` devem
+ser aplicadas em ordem; os arquivos de seed incluem dados sintéticos locais:
 
 ```sh
-psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
-  -v ON_ERROR_STOP=1 -f backend/migrations/001_init.sql
-psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
-  -v ON_ERROR_STOP=1 -f backend/migrations/002_medications.sql
-psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
-  -v ON_ERROR_STOP=1 -f backend/migrations/003_seed_dev.sql
-psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
-  -v ON_ERROR_STOP=1 -f backend/migrations/004_pas_compliance.sql
-psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
-  -v ON_ERROR_STOP=1 -f backend/migrations/005_seed_pas.sql
-psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
-  -v ON_ERROR_STOP=1 -f backend/migrations/006_auth_rbac.sql
-psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
-  -v ON_ERROR_STOP=1 -f backend/migrations/007_seed_auth.sql
-psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
-  -v ON_ERROR_STOP=1 -f backend/migrations/008_management_audit.sql
+for migration in backend/migrations/*.sql; do
+  psql "postgres://srt_migrator:SENHA@127.0.0.1:5433/srt_gestao" \
+    -v ON_ERROR_STOP=1 -f "$migration"
+done
 ```
 
-O seed idempotente usa a unidade de demonstração `11111111-1111-4111-8111-111111111111`
-e cria moradores, turnos, passagem/evolução e três receitas sintéticas.
-
-Conceda à aplicação somente leitura e inserção. Não conceda `UPDATE`, `DELETE`
-ou `TRUNCATE` em `audit_logs`:
+Se a senha contiver caracteres especiais, codifique-a para uso na URL. Conceda
+à aplicação somente as permissões necessárias; não conceda escrita destrutiva
+em `audit_logs`:
 
 ```sql
 GRANT CONNECT ON DATABASE srt_gestao TO srt_app;
@@ -62,139 +88,116 @@ GRANT SELECT, INSERT ON technical_attendances TO srt_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_logs FROM srt_app;
 ```
 
-A migration também instala trigger que rejeita `UPDATE` e `DELETE` em
-`audit_logs`. Os registros de auditoria são inseridos na mesma transação da
-passagem/evolução e medicação. Turnos, residentes e receitas podem ser
-preparados pelo responsável pela migração:
-
-```sql
-INSERT INTO residents (unit_id, full_name)
-VALUES ('UUID-DA-UNIDADE', 'Morador de teste')
-RETURNING id;
-
-INSERT INTO shifts (unit_id, shift_date, shift_type)
-VALUES ('UUID-DA-UNIDADE', CURRENT_DATE, 'morning')
-RETURNING id;
-
-INSERT INTO prescriptions (
-    unit_id, resident_id, medication_name, dosage, posology, expires_at,
-    stock_quantity, low_stock_threshold, alert_expiration
-)
-VALUES (
-    'UUID-DA-UNIDADE', 'UUID-DO-MORADOR', 'Medicamento de teste',
-    '1 comprimido', 'A cada 8 horas', CURRENT_DATE + 30, 12, 3, TRUE
-)
-RETURNING id;
-```
-
-Para verificar a proteção do trigger, insira um registro de teste como
-`srt_migrator` e tente alterar/excluir o UUID retornado em comandos separados;
-ambas as operações devem falhar com SQLSTATE `55000`:
-
-```sql
-INSERT INTO audit_logs (unit_id, entity_type, entity_id, action)
-VALUES ('UUID-DA-UNIDADE', 'verification', gen_random_uuid(), 'test')
-RETURNING id;
-
-UPDATE audit_logs SET action = 'changed' WHERE id = 'UUID-DO-LOG';
-DELETE FROM audit_logs WHERE id = 'UUID-DO-LOG';
-```
-
-Use UUIDs de teste; não inclua nomes ou dados de saúde reais neste MVP.
-
-## Executar
-
-Terminal 1 — backend:
+### 2. Configurar e iniciar o backend
 
 ```sh
 cp backend/.env.example backend/.env
-# Configure DATABASE_URL e JWT_SECRET localmente; mantenha o segredo fora do Git.
+```
+
+Configure localmente:
+
+- `DATABASE_URL`: conexão PostgreSQL de `srt_app`, por exemplo
+  `postgres://srt_app:SENHA@127.0.0.1:5433/srt_gestao`.
+- `JWT_SECRET`: segredo aleatório com pelo menos 32 bytes. Gere-o localmente
+  (por exemplo, `openssl rand -hex 32`) e não o compartilhe nem faça commit.
+- `FRONTEND_ORIGIN`: origem do Vite; o exemplo permite
+  `http://localhost:5173` e `http://127.0.0.1:5173`.
+- `BIND_ADDR`: endereço de escuta, por padrão `127.0.0.1:8080`.
+- `JWT_TTL_SECONDS`: validade do token, por padrão `3600`.
+
+Inicie o backend:
+
+```sh
 cd backend
 cargo run
 ```
 
-Terminal 2 — frontend:
+### 3. Configurar e iniciar o frontend
+
+Em outro terminal, na raiz do repositório:
 
 ```sh
 cp frontend/.env.example frontend/.env
-cd frontend
-npm install
-npm run dev
+npm --prefix frontend install
+npm --prefix frontend run dev
 ```
 
-Abra <http://localhost:5173>. O backend usa `127.0.0.1:8080` por padrão.
-Defina `FRONTEND_ORIGIN` se o frontend usar outra origem local. Neste workspace,
-o PostgreSQL local escuta na porta `5433`; o JWT requer um segredo aleatório de
-pelo menos 32 bytes em `JWT_SECRET`. A expiração é configurável por
-`JWT_TTL_SECONDS` (padrão: 3600 segundos).
+`VITE_API_URL` aponta para a API e `VITE_DEV_AUTO_LOGIN=false` desativa o
+login automático por padrão. Defina `VITE_DEV_AUTO_LOGIN=true` somente para
+desenvolvimento local: o app tentará autenticar automaticamente com a conta
+de coordenador de demonstração. Com o valor padrão, é exibida a tela de login.
 
-## API inicial
+Abra <http://localhost:5173>. Os arquivos `.env` são locais e não devem ser
+versionados.
 
-- `POST /api/auth/login` — recebe `{"email":"...","password":"..."}` e devolve JWT.
-- As demais rotas `/api/*` requerem `Authorization: Bearer <token>`.
-- O `unit_id` é derivado do token quando omitido; qualquer unidade divergente é
-  rejeitada com `403`. Autoria e responsável PAS são derivados do usuário autenticado.
-- `coordinator` e `technical_staff` podem administrar moradores, receitas e PAS;
-  `caregiver` tem leitura de moradores, registra passagens/evoluções e administra ou
-  recusa doses.
-- `GET /api/residents`, `POST /api/residents` e `PATCH /api/residents/{id}` —
-  leitura para todos os perfis autenticados; escrita apenas para coordenador/equipe técnica.
-- `POST /api/auth/change-password` — troca a senha do próprio usuário; exige
-  senha atual e senha nova com pelo menos 10 caracteres.
-- `GET /api/users`, `POST /api/users` e `PATCH /api/users/{id}/status` —
-  exclusivos do coordenador; a criação e mudanças de acesso são auditadas sem senha/hash.
-- `GET /api/reports/operational.csv?date=AAAA-MM-DD` — exportação CSV autenticada
-  com turnos/evoluções, alertas de medicação e pendências críticas; a exportação é auditada.
-- A unidade de demonstração é `11111111-1111-4111-8111-111111111111`.
-- Contas somente para desenvolvimento: `coord@srt.local`, `tecnico@srt.local` e
-  `cuidador@srt.local`, senha `SenhaForte123!`. Troque/remova essas contas antes
-  de qualquer implantação que não seja local.
+### Contas de demonstração
 
-- `GET /health` — status e latência da consulta ao PostgreSQL em ms.
-- `GET /api/residents`
-- `GET /api/shifts?date=AAAA-MM-DD`
-- `GET|POST /api/shifts/{shift_id}/handovers`
-- `GET|POST /api/shifts/{shift_id}/evolutions`
-- `GET /api/medications` — lista e indicadores em uma resposta.
-- `POST /api/medications/prescriptions` — cria receita.
-- `PUT /api/medications/prescriptions/{prescription_id}` — atualiza receita.
-- `POST /api/medications/prescriptions/{prescription_id}/administrations` —
-  registra dose administrada, recusada ou pendente.
-- `GET /api/compliance/dashboard`
-- `POST /api/compliance/pas` e `PATCH /api/compliance/pas/{id}/complete`
-- `POST /api/compliance/attendances`
+Após aplicar as migrations e seeds, estão disponíveis as contas sintéticas:
 
-O backend deriva unidade e autoria do token autenticado. A interface mede a
-latência e os bytes da resposta, inclusive para downloads CSV. Administração
-desconta uma unidade de estoque na mesma transação; recusa e pendência não
-descontam estoque. Alterações, trocas de senha, exportações e tentativas de login
-são auditadas; os logs não contêm senhas nem hashes.
+| Perfil | E-mail |
+|---|---|
+| Coordenador | `coord@srt.local` |
+| Equipe técnica | `tecnico@srt.local` |
+| Cuidador | `cuidador@srt.local` |
 
-Após configurar o banco, verifique a saúde com:
+Senha local de demonstração: `SenhaForte123!`. Use essas credenciais apenas
+para desenvolvimento; troque-as ou remova-as antes de qualquer implantação.
+Unidade sintética: `11111111-1111-4111-8111-111111111111` (`SRT Unidade Modelo`).
 
-```sh
-curl -i http://127.0.0.1:8080/health
-curl -i -X POST http://127.0.0.1:8080/api/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"coord@srt.local","password":"SenhaForte123!"}'
-```
+## API principal
 
-Para registrar uma dose administrada, use o ID da prescrição e da unidade:
+- `GET /health` — estado e latência da consulta ao PostgreSQL; não exige JWT.
+- `POST /api/auth/login` — autentica e emite JWT.
+- `GET /api/residents`, `POST /api/residents`,
+  `PATCH /api/residents/{id}` — consulta e gestão de moradores conforme perfil.
+- `GET /api/shifts?date=AAAA-MM-DD` e rotas de passagens/evoluções em
+  `/api/shifts/{shift_id}`.
+- `GET /api/medications` e rotas de receitas/administrações em
+  `/api/medications/prescriptions`.
+- `GET /api/compliance/dashboard` e rotas PAS/atendimentos em
+  `/api/compliance`.
+- `GET /api/users`, `POST /api/users`,
+  `PATCH /api/users/{id}/status` — gestão de usuários exclusiva do coordenador.
+- `POST /api/auth/change-password` — troca da própria senha.
+- `GET /api/reports/operational.csv?date=AAAA-MM-DD` — relatório CSV autenticado.
 
-```sh
-curl -i -X POST \
-  http://127.0.0.1:8080/api/medications/prescriptions/UUID-DA-RECEITA/administrations \
-  -H 'Authorization: Bearer TOKEN' \
-  -H 'Content-Type: application/json' \
-  -d '{"scheduled_at":"2026-11-26T18:00:00Z","administered_at":"2026-11-26T18:00:00Z","status":"administered"}'
-```
+Todas as rotas `/api/*`, exceto o login, exigem
+`Authorization: Bearer <token>`. O backend deriva unidade e autoria da sessão.
+O estoque é reduzido apenas quando uma dose é registrada como administrada;
+recusa ou pendência não reduz a quantidade.
 
-Use `"status":"refused"` e omita `administered_at` para verificar que a recusa
-gera auditoria sem reduzir o estoque. O token limita o resumo à unidade do usuário.
+## Métricas observadas
+
+A aplicação mede latência e bytes de payload. A tabela abaixo registra
+medições locais via `curl` em **27/11/2026**; são amostras de desenvolvimento,
+não metas de desempenho. Bytes representam corpo enviado/recebido, sem headers.
+
+| Requisição | HTTP | Latência | Enviado / recebido |
+|---|---:|---:|---:|
+| `GET /health` | 200 | 1,93 ms | 0 / 50 B |
+| `POST /api/auth/login` (coordenador) | 200 | 693,62 ms | 55 / 567 B |
+| `GET /api/residents` (coordenador) | 200 | 1,71 ms | 0 / 566 B |
+| `GET /api/users` (coordenador) | 200 | 2,15 ms | 0 / 567 B |
+| `GET /api/reports/operational.csv` (coordenador) | 200 | 63,54 ms | 0 / 855 B |
+
+O tempo de login inclui a verificação de senha Argon2id. Latência e tamanho das
+respostas variam conforme ambiente e dados cadastrados.
 
 ## Verificações
 
+Execute na raiz do repositório:
+
 ```sh
-cd backend && cargo fmt --all -- --check && cargo test && cargo check
-cd frontend && npm run build
+cargo fmt --manifest-path backend/Cargo.toml --all -- --check
+cargo test --manifest-path backend/Cargo.toml
+cargo check --manifest-path backend/Cargo.toml
+npm --prefix frontend run build
 ```
+
+## Segurança e uso de dados
+
+Auto-login, senhas e registros de demonstração são exclusivamente para
+desenvolvimento local. Não exponha a API publicamente, não use dados reais de
+saúde e não reutilize credenciais de exemplo. Uma implantação requer revisão de
+segurança, privacidade, gestão de segredos, backup, monitoramento e controles
+operacionais apropriados.
