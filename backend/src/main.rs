@@ -7,6 +7,7 @@ mod presentation;
 
 use std::{error::Error, net::SocketAddr, sync::Arc};
 
+use infrastructure::auth::PgAuthRepository;
 use infrastructure::compliance::PgComplianceRepository;
 use infrastructure::medications::PgMedicationRepository;
 use infrastructure::postgres::PgShiftRepository;
@@ -43,20 +44,35 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let compliance_service = Arc::new(application::compliance::ComplianceService::new(
         compliance_repository,
     ));
+    let auth_repository = Arc::new(PgAuthRepository::new(pool.clone()));
+    let auth_service = Arc::new(application::auth::AuthService::new(
+        auth_repository,
+        config.jwt_secret,
+        config.jwt_ttl_seconds,
+    )?);
     let origin = config.frontend_origin.parse::<axum::http::HeaderValue>()?;
-    let app = presentation::router(service, medication_service, compliance_service, pool)
-        .layer(
-            CorsLayer::new()
-                .allow_origin(origin)
-                .allow_methods([
-                    axum::http::Method::GET,
-                    axum::http::Method::POST,
-                    axum::http::Method::PATCH,
-                    axum::http::Method::PUT,
-                ])
-                .allow_headers([axum::http::header::CONTENT_TYPE]),
-        )
-        .layer(TraceLayer::new_for_http());
+    let app = presentation::router(
+        service,
+        medication_service,
+        compliance_service,
+        auth_service,
+        pool,
+    )
+    .layer(
+        CorsLayer::new()
+            .allow_origin(origin)
+            .allow_methods([
+                axum::http::Method::GET,
+                axum::http::Method::POST,
+                axum::http::Method::PATCH,
+                axum::http::Method::PUT,
+            ])
+            .allow_headers([
+                axum::http::header::CONTENT_TYPE,
+                axum::http::header::AUTHORIZATION,
+            ]),
+    )
+    .layer(TraceLayer::new_for_http());
 
     let address: SocketAddr = config.bind_addr.parse()?;
     let listener = TcpListener::bind(address).await?;

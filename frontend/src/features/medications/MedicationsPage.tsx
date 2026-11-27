@@ -11,7 +11,6 @@ import type {
 
 type Props = {
   unitId: string;
-  onUnitIdChange: (value: string) => void;
 };
 
 const emptySummary: MedicationSummary = {
@@ -55,8 +54,7 @@ const indicators: {
   { key: "estoque_zerado", label: "Estoque zerado", tone: "red" },
 ];
 
-export default function MedicationsPage({ unitId, onUnitIdChange }: Props) {
-  const [unitEntry, setUnitEntry] = useState(unitId);
+export default function MedicationsPage({ unitId }: Props) {
   const [prescriptions, setPrescriptions] = useState<MedicationPrescription[]>([]);
   const [summary, setSummary] = useState(emptySummary);
   const [metrics, setMetrics] = useState<RequestMetrics | null>(null);
@@ -64,10 +62,6 @@ export default function MedicationsPage({ unitId, onUnitIdChange }: Props) {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [savingId, setSavingId] = useState("");
-
-  useEffect(() => {
-    setUnitEntry(unitId);
-  }, [unitId]);
 
   useEffect(() => {
     if (!unitId.trim()) {
@@ -191,22 +185,6 @@ export default function MedicationsPage({ unitId, onUnitIdChange }: Props) {
         <p className="subtitle">
           Acompanhe validade, estoque e registros de administração por morador.
         </p>
-      </section>
-
-      <section className="filters-panel medication-filters" aria-label="Unidade">
-        <label className="field unit-field">
-          <span>Unidade (UUID)</span>
-          <input
-            value={unitEntry}
-            onChange={(event) => setUnitEntry(event.target.value)}
-            onBlur={() => onUnitIdChange(unitEntry.trim())}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") onUnitIdChange(unitEntry.trim());
-            }}
-            placeholder="Informe o identificador da unidade"
-            spellCheck={false}
-          />
-        </label>
       </section>
 
       <section className="medication-indicators" aria-label="Indicadores de medicação">

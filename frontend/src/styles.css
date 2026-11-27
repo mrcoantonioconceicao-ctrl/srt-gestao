@@ -113,6 +113,21 @@ h2 { margin: 0; color: #2c3d34; font-size: 17px; letter-spacing: -.025em; }
 .dose-actions .button { padding: 8px 10px; font-size: 10px; }
 .button-refusal { border: 1px solid #ebd8d4; color: #95564c; background: #fff; }
 .button-refusal:hover:not(:disabled) { background: #fff5f3; }
+.session-header { display: flex; align-items: center; justify-content: space-between; max-width: 1160px; margin: 0 auto; padding: 14px 32px; border-bottom: 1px solid #e6ebe6; }
+.session-user { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: #718078; font-size: 11px; }
+.session-user strong { color: #2e4038; font-size: 12px; }
+.session-user span + span { padding-left: 13px; border-left: 1px solid #dfe6df; }
+.login-shell { display: grid; min-height: 100vh; place-items: center; padding: 24px; }
+.login-card { width: min(100%, 430px); padding: 30px; border: 1px solid #e5ebe5; border-radius: 16px; background: rgba(255,255,255,.9); box-shadow: 0 12px 40px rgba(38,59,46,.07); }
+.login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 36px; color: #2e4038; font-size: 13px; letter-spacing: .075em; }
+.login-card .page-heading { padding-top: 0; }
+.login-card h1 { font-size: 29px; }
+.login-form { display: grid; gap: 15px; margin-top: 22px; }
+.login-submit { width: 100%; margin-top: 3px; padding: 12px; }
+.dev-login-options { display: grid; gap: 8px; margin-top: 20px; color: #849188; font-size: 10px; }
+.dev-login-options div { display: flex; flex-wrap: wrap; gap: 7px; }
+.dev-login-options button { border: 1px solid #e2e9e2; border-radius: 7px; padding: 7px 9px; color: #52705c; background: #f7faf7; cursor: pointer; font-size: 10px; }
+.shift-filters { grid-template-columns: 190px 220px; }
 .compliance-indicators { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .compliance-table-card { overflow: hidden; border: 1px solid #e5ebe5; border-radius: 14px; background: #fff; box-shadow: 0 5px 20px rgba(38,59,46,.035); }
 .compliance-table-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 18px 20px; border-bottom: 1px solid #eef1ee; }
@@ -139,6 +154,8 @@ h2 { margin: 0; color: #2c3d34; font-size: 17px; letter-spacing: -.025em; }
 
 @media (max-width: 760px) {
   .page-shell { padding: 0 18px 24px; }
+  .session-header { padding-right: 18px; padding-left: 18px; }
+  .session-user { gap: 6px 9px; }
   .module-navigation-inner { padding-right: 18px; padding-left: 18px; }
   .filters-panel { grid-template-columns: 1fr 1fr; }
   .unit-field { grid-column: 1 / -1; }
@@ -153,8 +170,12 @@ h2 { margin: 0; color: #2c3d34; font-size: 17px; letter-spacing: -.025em; }
 @media (max-width: 440px) {
   .page-shell { padding-right: 13px; padding-left: 13px; }
   .module-navigation-inner { gap: 2px; padding-right: 13px; padding-left: 13px; }
+  .session-header { padding-right: 13px; padding-left: 13px; }
+  .session-user { display: grid; grid-template-columns: auto auto; }
+  .session-user span + span { padding-left: 0; border-left: 0; }
   .module-tab { padding: 9px 8px; font-size: 10px; }
   .filters-panel { grid-template-columns: 1fr; }
+  .shift-filters { grid-template-columns: 1fr 1fr; }
   .unit-field { grid-column: auto; }
   .module-badge { font-size: 10px; }
   .card-heading, .card form { padding-right: 16px; padding-left: 16px; }

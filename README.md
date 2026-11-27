@@ -1,9 +1,9 @@
 # SRT Gestão — Operação SRT
 
-MVP local para passagem de turno/evoluções e controle de medicações/receitas.
-A API não inclui autenticação e não deve ser exposta em rede nem usada com dados
-reais de saúde antes de implementar autenticação, autorização por unidade e
-controles de privacidade.
+MVP local para passagem de turno/evoluções, controle de medicações/receitas e
+pendências/PAS, com autenticação JWT, perfis RBAC e isolamento de unidade.
+Ainda é um MVP: não o exponha publicamente nem use dados reais de saúde sem
+revisão de segurança, privacidade, operação e infraestrutura.
 
 ## Requisitos
 
@@ -24,12 +24,20 @@ CREATE DATABASE srt_gestao OWNER srt_migrator;
 Execute a migration como `srt_migrator`:
 
 ```sh
-psql "postgres://srt_migrator:SENHA@localhost:5432/srt_gestao" \
+psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
   -v ON_ERROR_STOP=1 -f backend/migrations/001_init.sql
-psql "postgres://srt_migrator:SENHA@localhost:5432/srt_gestao" \
+psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
   -v ON_ERROR_STOP=1 -f backend/migrations/002_medications.sql
-psql "postgres://srt_migrator:SENHA@localhost:5432/srt_gestao" \
+psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
   -v ON_ERROR_STOP=1 -f backend/migrations/003_seed_dev.sql
+psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
+  -v ON_ERROR_STOP=1 -f backend/migrations/004_pas_compliance.sql
+psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
+  -v ON_ERROR_STOP=1 -f backend/migrations/005_seed_pas.sql
+psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
+  -v ON_ERROR_STOP=1 -f backend/migrations/006_auth_rbac.sql
+psql "postgres://srt_migrator:SENHA@localhost:5433/srt_gestao" \
+  -v ON_ERROR_STOP=1 -f backend/migrations/007_seed_auth.sql
 ```
 
 O seed idempotente usa a unidade de demonstração `11111111-1111-4111-8111-111111111111`
@@ -42,9 +50,12 @@ ou `TRUNCATE` em `audit_logs`:
 GRANT CONNECT ON DATABASE srt_gestao TO srt_app;
 GRANT USAGE ON SCHEMA public TO srt_app;
 GRANT SELECT ON residents, shifts TO srt_app;
+GRANT SELECT ON units, users TO srt_app;
 GRANT SELECT, INSERT ON shift_handovers, evolutions, audit_logs TO srt_app;
 GRANT SELECT, INSERT, UPDATE ON prescriptions TO srt_app;
 GRANT SELECT, INSERT ON medication_administrations TO srt_app;
+GRANT SELECT, INSERT, UPDATE ON pas_plans TO srt_app;
+GRANT SELECT, INSERT ON technical_attendances TO srt_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_logs FROM srt_app;
 ```
 
@@ -94,7 +105,7 @@ Terminal 1 — backend:
 
 ```sh
 cp backend/.env.example backend/.env
-# Configure DATABASE_URL com o usuário srt_app e senha local.
+# Configure DATABASE_URL e JWT_SECRET localmente; mantenha o segredo fora do Git.
 cd backend
 cargo run
 ```
@@ -103,40 +114,57 @@ Terminal 2 — frontend:
 
 ```sh
 cp frontend/.env.example frontend/.env
-# Configure VITE_UNIT_ID com o UUID da unidade de teste.
 cd frontend
 npm install
 npm run dev
 ```
 
 Abra <http://localhost:5173>. O backend usa `127.0.0.1:8080` por padrão.
-Defina `FRONTEND_ORIGIN` se o frontend usar outra origem local.
-Neste workspace, o PostgreSQL local escuta na porta `5433`; ajuste `DATABASE_URL`
-para essa porta se estiver usando esse cluster (a porta PostgreSQL usual é `5432`).
+Defina `FRONTEND_ORIGIN` se o frontend usar outra origem local. Neste workspace,
+o PostgreSQL local escuta na porta `5433`; o JWT requer um segredo aleatório de
+pelo menos 32 bytes em `JWT_SECRET`. A expiração é configurável por
+`JWT_TTL_SECONDS` (padrão: 3600 segundos).
 
 ## API inicial
 
+- `POST /api/auth/login` — recebe `{"email":"...","password":"..."}` e devolve JWT.
+- As demais rotas `/api/*` requerem `Authorization: Bearer <token>`.
+- O `unit_id` é derivado do token quando omitido; qualquer unidade divergente é
+  rejeitada com `403`. Autoria e responsável PAS são derivados do usuário autenticado.
+- `coordinator` e `technical_staff` podem administrar receitas e PAS; `caregiver`
+  pode ler os painéis, registrar passagens/evoluções e administrar ou recusar doses.
+- A unidade de demonstração é `11111111-1111-4111-8111-111111111111`.
+- Contas somente para desenvolvimento: `coord@srt.local`, `tecnico@srt.local` e
+  `cuidador@srt.local`, senha `SenhaForte123!`. Troque/remova essas contas antes
+  de qualquer implantação que não seja local.
+
 - `GET /health` — status e latência da consulta ao PostgreSQL em ms.
-- `GET /api/residents?unit_id=UUID`
-- `GET /api/shifts?unit_id=UUID&date=AAAA-MM-DD`
-- `GET|POST /api/shifts/{shift_id}/handovers?unit_id=UUID`
-- `GET|POST /api/shifts/{shift_id}/evolutions?unit_id=UUID`
-- `GET /api/medications?unit_id=UUID` — lista e indicadores em uma resposta.
+- `GET /api/residents`
+- `GET /api/shifts?date=AAAA-MM-DD`
+- `GET|POST /api/shifts/{shift_id}/handovers`
+- `GET|POST /api/shifts/{shift_id}/evolutions`
+- `GET /api/medications` — lista e indicadores em uma resposta.
 - `POST /api/medications/prescriptions` — cria receita.
 - `PUT /api/medications/prescriptions/{prescription_id}` — atualiza receita.
 - `POST /api/medications/prescriptions/{prescription_id}/administrations` —
   registra dose administrada, recusada ou pendente.
+- `GET /api/compliance/dashboard`
+- `POST /api/compliance/pas` e `PATCH /api/compliance/pas/{id}/complete`
+- `POST /api/compliance/attendances`
 
-Os `POST` recebem `unit_id`, `content` e, para evolução, `resident_id`.
-`author_id` é opcional neste MVP. A interface exibe o tempo medido pelo cliente
-e os bytes do corpo enviado/recebido para a última chamada. Administração
-desconta uma unidade de estoque na mesma transação; recusa e pendência não
-descontam estoque. Alterações de receita e registros de dose são auditados.
+O backend preenche autoria e unidade autenticadas automaticamente. A interface
+exibe o tempo medido pelo cliente e os bytes do corpo enviado/recebido para a
+última chamada. Administração desconta uma unidade de estoque na mesma
+transação; recusa e pendência não descontam estoque. Alterações e tentativas de
+login são auditadas.
 
 Após configurar o banco, verifique a saúde com:
 
 ```sh
 curl -i http://127.0.0.1:8080/health
+curl -i -X POST http://127.0.0.1:8080/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"coord@srt.local","password":"SenhaForte123!"}'
 ```
 
 Para registrar uma dose administrada, use o ID da prescrição e da unidade:
@@ -144,13 +172,13 @@ Para registrar uma dose administrada, use o ID da prescrição e da unidade:
 ```sh
 curl -i -X POST \
   http://127.0.0.1:8080/api/medications/prescriptions/UUID-DA-RECEITA/administrations \
+  -H 'Authorization: Bearer TOKEN' \
   -H 'Content-Type: application/json' \
-  -d '{"unit_id":"UUID-DA-UNIDADE","scheduled_at":"2026-11-26T18:00:00Z","administered_at":"2026-11-26T18:00:00Z","status":"administered"}'
+  -d '{"scheduled_at":"2026-11-26T18:00:00Z","administered_at":"2026-11-26T18:00:00Z","status":"administered"}'
 ```
 
 Use `"status":"refused"` e omita `administered_at` para verificar que a recusa
-gera auditoria sem reduzir o estoque. O resumo da unidade pode ser consultado
-em `GET /api/medications?unit_id=UUID-DA-UNIDADE`.
+gera auditoria sem reduzir o estoque. O token limita o resumo à unidade do usuário.
 
 ## Verificações
 

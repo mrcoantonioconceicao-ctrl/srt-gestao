@@ -1,6 +1,7 @@
 mod repository;
 mod service;
 
+pub mod auth;
 pub mod compliance;
 pub mod medications;
 

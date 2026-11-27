@@ -40,5 +40,6 @@ pub struct Evolution {
     pub occurred_at: DateTime<Utc>,
 }
 
+pub mod auth;
 pub mod compliance;
 pub mod medications;

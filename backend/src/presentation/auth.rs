@@ -1,0 +1,225 @@
+use axum::{
+    body::{to_bytes, Body},
+    extract::State,
+    http::{Request, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use url::form_urlencoded;
+use uuid::Uuid;
+
+use crate::{
+    application::auth::{AuthError, LoginResponse},
+    domain::auth::{validate_unit_scope, AuthContext, ProtectedWrite},
+};
+
+use super::routes::AppState;
+
+const MAX_AUTHENTICATED_BODY_BYTES: usize = 1_048_576;
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub email: String,
+    pub password: String,
+}
+
+pub async fn login(
+    State(state): State<AppState>,
+    Json(input): Json<LoginRequest>,
+) -> Result<Json<LoginResponse>, AuthError> {
+    state
+        .auth_service
+        .login(&input.email, &input.password)
+        .await
+        .map(Json)
+}
+
+pub async fn authenticate(
+    State(state): State<AppState>,
+    request: Request<Body>,
+    next: Next,
+) -> Result<Response, AuthError> {
+    let token = request
+        .headers()
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|value| !value.is_empty())
+        .ok_or(AuthError::InvalidToken)?;
+    let context = state.auth_service.decode_token(token)?;
+
+    if let Some(resource) = write_resource(&request) {
+        require_write(&context, resource)?;
+    }
+    validate_query_unit(request.uri().query(), context.unit_id)?;
+
+    let is_json = request
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            let media_type = value.split(';').next().unwrap_or("").trim();
+            media_type == "application/json" || media_type.ends_with("+json")
+        });
+
+    let (parts, body) = request.into_parts();
+    let bytes = to_bytes(body, MAX_AUTHENTICATED_BODY_BYTES)
+        .await
+        .map_err(|_| AuthError::PayloadTooLarge)?;
+    let bytes = if is_json && !bytes.is_empty() {
+        match serde_json::from_slice::<Value>(&bytes) {
+            Ok(Value::Object(mut object)) => {
+                if let Some(value) = object.get("unit_id") {
+                    if !value.is_null() {
+                        let requested = value
+                            .as_str()
+                            .and_then(|value| Uuid::parse_str(value).ok())
+                            .ok_or(AuthError::InvalidUnit)?;
+                        validate_unit_scope(context.unit_id, requested)
+                            .map_err(|_| AuthError::Forbidden)?;
+                    }
+                }
+                object.insert(
+                    "unit_id".to_owned(),
+                    Value::String(context.unit_id.to_string()),
+                );
+                let user_id = context.user_id().to_string();
+                for field in ["recorded_by", "actor_id", "author_id"] {
+                    object.insert(field.to_owned(), Value::String(user_id.clone()));
+                }
+                if parts.uri.path() == "/api/compliance/pas"
+                    && parts.method == axum::http::Method::POST
+                {
+                    object.insert(
+                        "responsible_name".to_owned(),
+                        Value::String(context.user_name.clone()),
+                    );
+                }
+                serde_json::to_vec(&Value::Object(object))
+                    .map_err(|_| AuthError::InvalidConfiguration)?
+                    .into()
+            }
+            Ok(_) => bytes,
+            Err(_) => bytes,
+        }
+    } else {
+        bytes
+    };
+
+    let mut request = Request::from_parts(parts, Body::from(bytes));
+    request.extensions_mut().insert(context);
+    Ok(next.run(request).await)
+}
+
+fn validate_query_unit(query: Option<&str>, authenticated_unit: Uuid) -> Result<(), AuthError> {
+    if let Some(query) = query {
+        for (key, value) in form_urlencoded::parse(query.as_bytes()) {
+            if key == "unit_id" {
+                let requested = Uuid::parse_str(&value).map_err(|_| AuthError::InvalidUnit)?;
+                validate_unit_scope(authenticated_unit, requested)
+                    .map_err(|_| AuthError::Forbidden)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn require_write(context: &AuthContext, resource: ProtectedWrite) -> Result<(), AuthError> {
+    if context.role.can_write(resource) {
+        Ok(())
+    } else {
+        Err(AuthError::Forbidden)
+    }
+}
+
+fn write_resource(request: &Request<Body>) -> Option<ProtectedWrite> {
+    let path = request.uri().path();
+    let method = request.method();
+    match (method, path) {
+        (&axum::http::Method::POST, "/api/compliance/pas") => Some(ProtectedWrite::Pas),
+        (&axum::http::Method::PATCH, path) if path.ends_with("/complete") => {
+            Some(ProtectedWrite::Pas)
+        }
+        (&axum::http::Method::POST, "/api/compliance/attendances") => {
+            Some(ProtectedWrite::Attendance)
+        }
+        (&axum::http::Method::POST, "/api/medications/prescriptions") => {
+            Some(ProtectedWrite::Prescription)
+        }
+        (&axum::http::Method::PUT, path) if path.starts_with("/api/medications/prescriptions/") => {
+            Some(ProtectedWrite::Prescription)
+        }
+        (&axum::http::Method::POST, path)
+            if path.ends_with("/administrations")
+                && path.starts_with("/api/medications/prescriptions/") =>
+        {
+            Some(ProtectedWrite::Administration)
+        }
+        (&axum::http::Method::POST, path) if path.ends_with("/handovers") => {
+            Some(ProtectedWrite::Handover)
+        }
+        (&axum::http::Method::POST, path) if path.ends_with("/evolutions") => {
+            Some(ProtectedWrite::Evolution)
+        }
+        _ => None,
+    }
+}
+
+impl IntoResponse for AuthError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            AuthError::Unauthorized => (StatusCode::UNAUTHORIZED, "credenciais inválidas"),
+            AuthError::InvalidToken => (StatusCode::UNAUTHORIZED, "token inválido ou expirado"),
+            AuthError::Forbidden => (StatusCode::FORBIDDEN, "acesso negado"),
+            AuthError::InvalidUnit => (StatusCode::BAD_REQUEST, "unit_id inválido"),
+            AuthError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload excede 1 MiB"),
+            AuthError::InvalidConfiguration
+            | AuthError::PasswordHash(_)
+            | AuthError::Database(_)
+            | AuthError::Jwt(_) => {
+                tracing::error!(error = %self, "authentication request failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "erro interno de autenticação",
+                )
+            }
+        };
+        (status, Json(json!({ "error": message }))).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{http::StatusCode, response::IntoResponse};
+    use uuid::Uuid;
+
+    use super::{require_write, AuthError};
+    use crate::domain::auth::{validate_unit_scope, AuthContext, ProtectedWrite, Role};
+
+    #[test]
+    fn cross_unit_requests_map_to_forbidden() {
+        let result = validate_unit_scope(Uuid::from_u128(1), Uuid::from_u128(2))
+            .map_err(|_| AuthError::Forbidden);
+        let response = result
+            .expect_err("cross-unit request must be denied")
+            .into_response();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn caregiver_is_forbidden_from_creating_prescriptions() {
+        let context = AuthContext {
+            sub: Uuid::from_u128(1),
+            unit_id: Uuid::from_u128(2),
+            user_name: "Cuidador Demo".to_owned(),
+            role: Role::Caregiver,
+            exp: usize::MAX,
+        };
+        let error = require_write(&context, ProtectedWrite::Prescription)
+            .expect_err("caregivers cannot create prescriptions");
+        assert_eq!(error.into_response().status(), StatusCode::FORBIDDEN);
+    }
+}

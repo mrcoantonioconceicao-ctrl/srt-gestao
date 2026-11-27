@@ -17,9 +17,13 @@ use super::{
 pub async fn dashboard(
     State(state): State<AppState>,
     Query(query): Query<UnitQuery>,
+    axum::extract::Extension(auth): axum::extract::Extension<crate::domain::auth::AuthContext>,
 ) -> Result<impl IntoResponse, MedicationError> {
     Ok(Json(
-        state.medication_service.dashboard(query.unit_id).await?,
+        state
+            .medication_service
+            .dashboard(query.unit_id.unwrap_or(auth.unit_id))
+            .await?,
     ))
 }
 

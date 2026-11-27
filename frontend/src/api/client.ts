@@ -1,3 +1,5 @@
+import { accessToken, clearSession } from "../auth/session";
+
 export type RequestMetrics = {
   responseMs: number;
   requestPayloadBytes: number;
@@ -34,9 +36,14 @@ export async function request<T>(
     : 0;
   let response: Response;
   let raw: string;
+  const headers = new Headers(options.headers);
+  const token = accessToken();
+  if (token && path !== "/api/auth/login") {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
 
   try {
-    response = await fetch(`${apiUrl}${path}`, options);
+    response = await fetch(`${apiUrl}${path}`, { ...options, headers });
     raw = await response.text();
   } catch (error) {
     throw new ApiError(
@@ -54,6 +61,11 @@ export async function request<T>(
     requestPayloadBytes,
     responsePayloadBytes: new TextEncoder().encode(raw).byteLength,
   };
+
+  if (response.status === 401 && path !== "/api/auth/login") {
+    clearSession();
+    window.dispatchEvent(new Event("srt-auth-expired"));
+  }
 
   let data: unknown;
   try {

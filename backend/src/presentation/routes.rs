@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{FromRef, Path, Query, State},
+    extract::{Extension, FromRef, Path, Query, State},
     http::StatusCode,
+    middleware,
     response::{IntoResponse, Response},
     routing::{get, patch, post},
     Json, Router,
@@ -12,8 +13,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::{
-    compliance::ComplianceService, medications::MedicationService, AppError, ShiftService,
+    auth::AuthService, compliance::ComplianceService, medications::MedicationService, AppError,
+    ShiftService,
 };
+use crate::domain::auth::AuthContext;
 
 use super::{
     compliance as compliance_routes,
@@ -26,6 +29,7 @@ pub(super) struct AppState {
     pub(super) service: Arc<ShiftService>,
     pub(super) medication_service: Arc<MedicationService>,
     pub(super) compliance_service: Arc<ComplianceService>,
+    pub(super) auth_service: Arc<AuthService>,
     pub(super) pool: PgPool,
 }
 
@@ -33,16 +37,20 @@ pub fn router(
     service: Arc<ShiftService>,
     medication_service: Arc<MedicationService>,
     compliance_service: Arc<ComplianceService>,
+    auth_service: Arc<AuthService>,
     pool: PgPool,
 ) -> Router {
     let state = AppState {
         service,
         medication_service,
         compliance_service,
+        auth_service,
         pool,
     };
-    Router::<AppState>::new()
+    let public_routes = Router::<AppState>::new()
         .route("/health", get(health::health))
+        .route("/api/auth/login", axum::routing::post(super::auth::login));
+    let protected_routes = Router::<AppState>::new()
         .route("/api/residents", get(list_residents))
         .route("/api/shifts", get(list_shifts))
         .route(
@@ -79,7 +87,11 @@ pub fn router(
             "/api/medications/prescriptions/{prescription_id}/administrations",
             axum::routing::post(medication_routes::register_administration),
         )
-        .with_state(state)
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            super::auth::authenticate,
+        ));
+    public_routes.merge(protected_routes).with_state(state)
 }
 
 impl FromRef<AppState> for PgPool {
@@ -91,16 +103,26 @@ impl FromRef<AppState> for PgPool {
 async fn list_residents(
     State(state): State<AppState>,
     Query(query): Query<UnitQuery>,
+    Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, AppError> {
-    Ok(Json(state.service.list_residents(query.unit_id).await?))
+    Ok(Json(
+        state
+            .service
+            .list_residents(query.unit_id.unwrap_or(auth.unit_id))
+            .await?,
+    ))
 }
 
 async fn list_shifts(
     State(state): State<AppState>,
     Query(query): Query<ShiftQuery>,
+    Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, AppError> {
     Ok(Json(
-        state.service.list_shifts(query.unit_id, query.date).await?,
+        state
+            .service
+            .list_shifts(query.unit_id.unwrap_or(auth.unit_id), query.date)
+            .await?,
     ))
 }
 
@@ -108,11 +130,12 @@ async fn list_handovers(
     State(state): State<AppState>,
     Path(shift_id): Path<Uuid>,
     Query(query): Query<UnitQuery>,
+    Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, AppError> {
     Ok(Json(
         state
             .service
-            .list_handovers(query.unit_id, shift_id)
+            .list_handovers(query.unit_id.unwrap_or(auth.unit_id), shift_id)
             .await?,
     ))
 }
@@ -133,11 +156,12 @@ async fn list_evolutions(
     State(state): State<AppState>,
     Path(shift_id): Path<Uuid>,
     Query(query): Query<UnitQuery>,
+    Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, AppError> {
     Ok(Json(
         state
             .service
-            .list_evolutions(query.unit_id, shift_id)
+            .list_evolutions(query.unit_id.unwrap_or(auth.unit_id), shift_id)
             .await?,
     ))
 }

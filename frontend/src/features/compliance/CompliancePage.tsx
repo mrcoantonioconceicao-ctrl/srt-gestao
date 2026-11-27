@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { ApiError, request, type RequestMetrics } from "../../api/client";
+import type { UserRole } from "../../auth/session";
 import type { ComplianceDashboard, ComplianceResident, PasPlan, TechnicalAttendance } from "./types";
 
 type Props = {
   unitId: string;
-  onUnitIdChange: (value: string) => void;
+  role: UserRole;
 };
 
 type SortColumn = "resident_name" | "current_phase" | "pas_status" | "days_without_attendance";
@@ -60,8 +61,7 @@ function sortValue(resident: ComplianceResident, column: SortColumn): string | n
   }
 }
 
-export default function CompliancePage({ unitId, onUnitIdChange }: Props) {
-  const [unitEntry, setUnitEntry] = useState(unitId);
+export default function CompliancePage({ unitId, role }: Props) {
   const [dashboard, setDashboard] = useState<ComplianceDashboard | null>(null);
   const [metrics, setMetrics] = useState<RequestMetrics | null>(null);
   const [error, setError] = useState("");
@@ -69,12 +69,9 @@ export default function CompliancePage({ unitId, onUnitIdChange }: Props) {
   const [loading, setLoading] = useState(false);
   const [savingResidentId, setSavingResidentId] = useState("");
   const [professionalRole, setProfessionalRole] = useState("");
-  const [responsibleName, setResponsibleName] = useState("");
   const [sortColumn, setSortColumn] = useState<SortColumn | null>(null);
   const [sortDescending, setSortDescending] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
-
-  useEffect(() => setUnitEntry(unitId), [unitId]);
 
   useEffect(() => {
     if (!unitId.trim()) {
@@ -133,11 +130,6 @@ export default function CompliancePage({ unitId, onUnitIdChange }: Props) {
   }
 
   async function createInitialPas(resident: ComplianceResident) {
-    const responsible = responsibleName.trim();
-    if (!responsible) {
-      setError("Informe o responsável antes de criar um PAS inicial.");
-      return;
-    }
     setSavingResidentId(resident.resident_id);
     setError("");
     setNotice("");
@@ -150,7 +142,6 @@ export default function CompliancePage({ unitId, onUnitIdChange }: Props) {
           resident_id: resident.resident_id,
           plan_type: "initial",
           due_date: dashboard?.as_of ?? new Date().toISOString().slice(0, 10),
-          responsible_name: responsible,
         }),
       });
       setMetrics(resultMetrics);
@@ -243,22 +234,6 @@ export default function CompliancePage({ unitId, onUnitIdChange }: Props) {
         </p>
       </section>
 
-      <section className="filters-panel medication-filters" aria-label="Unidade">
-        <label className="field unit-field">
-          <span>Unidade (UUID)</span>
-          <input
-            value={unitEntry}
-            onChange={(event) => setUnitEntry(event.target.value)}
-            onBlur={() => onUnitIdChange(unitEntry.trim())}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") onUnitIdChange(unitEntry.trim());
-            }}
-            placeholder="Informe o identificador da unidade"
-            spellCheck={false}
-          />
-        </label>
-      </section>
-
       <section className="medication-indicators compliance-indicators" aria-label="Indicadores de pendências">
         <article className="indicator-card red">
           <span>PAS inicial incompleto</span>
@@ -297,15 +272,6 @@ export default function CompliancePage({ unitId, onUnitIdChange }: Props) {
                 value={professionalRole}
                 onChange={(event) => setProfessionalRole(event.target.value)}
                 placeholder="Informe para registrar atendimento"
-                maxLength={150}
-              />
-            </label>
-            <label className="field professional-role-field">
-              <span>Responsável pelo PAS</span>
-              <input
-                value={responsibleName}
-                onChange={(event) => setResponsibleName(event.target.value)}
-                placeholder="Informe o nome do responsável"
                 maxLength={150}
               />
             </label>
@@ -350,16 +316,16 @@ export default function CompliancePage({ unitId, onUnitIdChange }: Props) {
                       </td>
                       <td>
                         <div className="compliance-actions">
-                          {resident.initial_pas_status === "missing" ? (
+                          {role !== "caregiver" && resident.initial_pas_status === "missing" ? (
                             <button
                               className="button button-primary"
                               type="button"
-                              disabled={saving || !responsibleName.trim()}
+                              disabled={saving}
                               onClick={() => void createInitialPas(resident)}
                             >
                               Criar PAS inicial
                             </button>
-                          ) : initialPasId && resident.initial_pas_status !== "completed" ? (
+                          ) : role !== "caregiver" && initialPasId && resident.initial_pas_status !== "completed" ? (
                             <button
                               className="button button-primary"
                               type="button"
@@ -369,7 +335,7 @@ export default function CompliancePage({ unitId, onUnitIdChange }: Props) {
                               Concluir PAS inicial
                             </button>
                           ) : null}
-                          {periodicPasId && resident.periodic_pas_status !== "completed" && (
+                          {role !== "caregiver" && periodicPasId && resident.periodic_pas_status !== "completed" && (
                             <button
                               className="button button-secondary"
                               type="button"
@@ -379,14 +345,16 @@ export default function CompliancePage({ unitId, onUnitIdChange }: Props) {
                               Concluir PAS periódico
                             </button>
                           )}
-                          <button
-                            className="button button-refusal"
-                            type="button"
-                            disabled={saving || !professionalRole.trim()}
-                            onClick={() => void registerAttendance(resident)}
-                          >
-                            Registrar atendimento
-                          </button>
+                          {role !== "caregiver" && (
+                            <button
+                              className="button button-refusal"
+                              type="button"
+                              disabled={saving || !professionalRole.trim()}
+                              onClick={() => void registerAttendance(resident)}
+                            >
+                              Registrar atendimento
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

@@ -11,7 +11,6 @@ import type {
 type Props = {
   unitId: string;
   date: string;
-  onUnitIdChange: (value: string) => void;
   onDateChange: (value: string) => void;
 };
 
@@ -57,12 +56,10 @@ function utf8Bytes(value: string): number {
 export default function ShiftHandoverPage({
   unitId,
   date,
-  onUnitIdChange,
   onDateChange,
 }: Props) {
   const [residents, setResidents] = useState<Resident[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);
-  const [unitEntry, setUnitEntry] = useState(unitId);
   const [shiftId, setShiftId] = useState("");
   const [residentId, setResidentId] = useState("");
   const [handovers, setHandovers] = useState<Handover[]>([]);
@@ -73,10 +70,6 @@ export default function ShiftHandoverPage({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setUnitEntry(unitId);
-  }, [unitId]);
 
   useEffect(() => {
     if (!unitId.trim() || !date) {
@@ -243,20 +236,7 @@ export default function ShiftHandoverPage({
         </p>
       </section>
 
-      <section className="filters-panel" aria-label="Filtros de turno">
-        <label className="field unit-field">
-          <span>Unidade (UUID)</span>
-          <input
-            value={unitEntry}
-            onChange={(event) => setUnitEntry(event.target.value)}
-            onBlur={() => onUnitIdChange(unitEntry.trim())}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") onUnitIdChange(unitEntry.trim());
-            }}
-            placeholder="Informe o identificador da unidade"
-            spellCheck={false}
-          />
-        </label>
+      <section className="filters-panel shift-filters" aria-label="Filtros de turno">
         <label className="field date-field">
           <span>Data do turno</span>
           <input

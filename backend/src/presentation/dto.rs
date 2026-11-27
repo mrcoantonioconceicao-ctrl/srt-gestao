@@ -11,7 +11,7 @@ use crate::{
 
 #[derive(Deserialize)]
 pub struct UnitQuery {
-    pub unit_id: Uuid,
+    pub unit_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -78,7 +78,7 @@ impl From<TechnicalAttendanceWrite> for CreateAttendanceInput {
 
 #[derive(Deserialize)]
 pub struct ShiftQuery {
-    pub unit_id: Uuid,
+    pub unit_id: Option<Uuid>,
     pub date: chrono::NaiveDate,
 }
 
