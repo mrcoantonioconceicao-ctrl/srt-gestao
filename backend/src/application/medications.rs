@@ -6,8 +6,9 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::domain::medications::{
-    AdministrationStatus, MedicationAdministrationResult, MedicationDashboard,
-    MedicationPrescription, PrescriptionStatus,
+    AdministrationStatus, ExternalMedicationMovement, MedicationAdministrationResult,
+    MedicationDashboard, MedicationPrescription, MedicationSyncResult, MovementValidationError,
+    PrescriptionStatus, StockMovementError, StockMovementOperation,
 };
 
 #[derive(Debug, Error)]
@@ -22,6 +23,10 @@ pub enum MedicationError {
     InactivePrescription,
     #[error("prescrição vencida; administração não permitida")]
     ExpiredPrescription,
+    #[error("external_event_id já foi usado com outro conteúdo")]
+    ExternalEventConflict,
+    #[error("movimento excede o limite de estoque suportado")]
+    StockOverflow,
     #[error(transparent)]
     Database(sqlx::Error),
 }
@@ -76,6 +81,12 @@ pub trait MedicationRepository: Send + Sync {
         prescription_id: Uuid,
         input: AdministrationInput,
     ) -> Result<MedicationAdministrationResult, MedicationError>;
+    async fn sync_external_movement(
+        &self,
+        unit_id: Uuid,
+        actor_id: Uuid,
+        movement: ExternalMedicationMovement,
+    ) -> Result<MedicationSyncResult, MedicationError>;
 }
 
 pub struct MedicationService {
@@ -137,6 +148,51 @@ impl MedicationService {
             .register_administration(unit_id, prescription_id, input)
             .await
     }
+
+    pub async fn sync_external_movement(
+        &self,
+        unit_id: Uuid,
+        actor_id: Uuid,
+        external_event_id: String,
+        prescription_id: Uuid,
+        operation: StockMovementOperation,
+        quantity: i32,
+    ) -> Result<MedicationSyncResult, MedicationError> {
+        let movement = ExternalMedicationMovement::new(
+            external_event_id,
+            prescription_id,
+            operation,
+            quantity,
+        )
+        .map_err(|error| {
+            let message = match error {
+                MovementValidationError::MissingEventId => "external_event_id é obrigatório",
+                MovementValidationError::EventIdTooLong => "external_event_id excede 200 bytes",
+                MovementValidationError::InvalidQuantity => "quantidade deve ser positiva",
+            };
+            MedicationError::InvalidInput(message)
+        })?;
+
+        self.repository
+            .sync_external_movement(unit_id, actor_id, movement)
+            .await
+    }
+}
+
+pub fn stock_movement_result(
+    current_stock: i32,
+    quantity: i32,
+    operation: StockMovementOperation,
+) -> Result<i32, MedicationError> {
+    crate::domain::medications::stock_after_movement(current_stock, quantity, operation).map_err(
+        |error| match error {
+            StockMovementError::InvalidQuantity => {
+                MedicationError::InvalidInput("quantidade deve ser positiva")
+            }
+            StockMovementError::InsufficientStock => MedicationError::InsufficientStock,
+            StockMovementError::Overflow => MedicationError::StockOverflow,
+        },
+    )
 }
 
 fn validate_prescription(input: &mut PrescriptionInput) -> Result<(), MedicationError> {

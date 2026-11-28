@@ -39,6 +39,86 @@ impl AdministrationStatus {
     }
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StockMovementOperation {
+    In,
+    Out,
+}
+
+impl StockMovementOperation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::In => "in",
+            Self::Out => "out",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalMedicationMovement {
+    pub external_event_id: String,
+    pub prescription_id: Uuid,
+    pub operation: StockMovementOperation,
+    pub quantity: i32,
+}
+
+impl ExternalMedicationMovement {
+    pub fn new(
+        external_event_id: String,
+        prescription_id: Uuid,
+        operation: StockMovementOperation,
+        quantity: i32,
+    ) -> Result<Self, MovementValidationError> {
+        let external_event_id = external_event_id.trim().to_owned();
+        if external_event_id.is_empty() {
+            return Err(MovementValidationError::MissingEventId);
+        }
+        if external_event_id.len() > 200 {
+            return Err(MovementValidationError::EventIdTooLong);
+        }
+        if quantity <= 0 {
+            return Err(MovementValidationError::InvalidQuantity);
+        }
+        Ok(Self {
+            external_event_id,
+            prescription_id,
+            operation,
+            quantity,
+        })
+    }
+
+    pub fn matches_request(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MovementValidationError {
+    MissingEventId,
+    EventIdTooLong,
+    InvalidQuantity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StockMovementError {
+    InvalidQuantity,
+    InsufficientStock,
+    Overflow,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MedicationSyncResult {
+    pub event_id: Uuid,
+    pub external_event_id: String,
+    pub prescription_id: Uuid,
+    pub operation: StockMovementOperation,
+    pub quantity: i32,
+    pub stock_before: i32,
+    pub stock_after: i32,
+    pub replayed: bool,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MedicationPrescription {
     pub id: Uuid,
@@ -123,6 +203,25 @@ pub fn stock_after_administration(
         .ok_or(StockError::InsufficientStock)
 }
 
+pub fn stock_after_movement(
+    stock_quantity: i32,
+    quantity: i32,
+    operation: StockMovementOperation,
+) -> Result<i32, StockMovementError> {
+    if quantity <= 0 {
+        return Err(StockMovementError::InvalidQuantity);
+    }
+    match operation {
+        StockMovementOperation::In => stock_quantity
+            .checked_add(quantity)
+            .ok_or(StockMovementError::Overflow),
+        StockMovementOperation::Out => stock_quantity
+            .checked_sub(quantity)
+            .filter(|remaining| *remaining >= 0)
+            .ok_or(StockMovementError::InsufficientStock),
+    }
+}
+
 pub fn expiry_state(expires_at: NaiveDate, today: NaiveDate) -> ExpiryState {
     if expires_at < today {
         ExpiryState::Expired
@@ -138,9 +237,82 @@ mod tests {
     use chrono::{Duration, NaiveDate};
 
     use super::{
-        expiry_state, is_low_stock, stock_after_administration, AdministrationStatus, ExpiryState,
-        StockError,
+        expiry_state, is_low_stock, stock_after_administration, stock_after_movement,
+        AdministrationStatus, ExpiryState, ExternalMedicationMovement, MovementValidationError,
+        StockError, StockMovementError, StockMovementOperation,
     };
+    use uuid::Uuid;
+
+    #[test]
+    fn external_movement_requires_nonempty_id_and_positive_quantity() {
+        let prescription_id = Uuid::from_u128(1);
+        assert_eq!(
+            ExternalMedicationMovement::new(
+                "  ".to_owned(),
+                prescription_id,
+                StockMovementOperation::In,
+                1
+            ),
+            Err(MovementValidationError::MissingEventId)
+        );
+        assert_eq!(
+            ExternalMedicationMovement::new(
+                "event-1".to_owned(),
+                prescription_id,
+                StockMovementOperation::Out,
+                0
+            ),
+            Err(MovementValidationError::InvalidQuantity)
+        );
+    }
+
+    #[test]
+    fn external_event_id_is_idempotent_only_for_the_same_payload() {
+        let event = ExternalMedicationMovement::new(
+            " event-1 ".to_owned(),
+            Uuid::from_u128(1),
+            StockMovementOperation::In,
+            4,
+        )
+        .expect("valid movement");
+        let retry = ExternalMedicationMovement::new(
+            "event-1".to_owned(),
+            Uuid::from_u128(1),
+            StockMovementOperation::In,
+            4,
+        )
+        .expect("valid retry");
+        let conflicting_reuse = ExternalMedicationMovement::new(
+            "event-1".to_owned(),
+            Uuid::from_u128(1),
+            StockMovementOperation::Out,
+            4,
+        )
+        .expect("valid movement");
+
+        assert!(event.matches_request(&retry));
+        assert!(!event.matches_request(&conflicting_reuse));
+    }
+
+    #[test]
+    fn stock_movement_rejects_insufficient_stock_and_overflow() {
+        assert_eq!(
+            stock_after_movement(3, 2, StockMovementOperation::In),
+            Ok(5)
+        );
+        assert_eq!(
+            stock_after_movement(3, 3, StockMovementOperation::Out),
+            Ok(0)
+        );
+        assert_eq!(
+            stock_after_movement(2, 3, StockMovementOperation::Out),
+            Err(StockMovementError::InsufficientStock)
+        );
+        assert_eq!(
+            stock_after_movement(i32::MAX, 1, StockMovementOperation::In),
+            Err(StockMovementError::Overflow)
+        );
+    }
 
     #[test]
     fn low_stock_is_positive_and_at_or_below_threshold() {

@@ -7,12 +7,13 @@ use uuid::Uuid;
 
 use crate::{
     application::medications::{
-        AdministrationInput, MedicationError, MedicationRepository, PrescriptionInput,
+        stock_movement_result, AdministrationInput, MedicationError, MedicationRepository,
+        PrescriptionInput,
     },
     domain::medications::{
         expiry_state, is_low_stock, stock_after_administration, AdministrationStatus, ExpiryState,
-        MedicationAdministration, MedicationAdministrationResult, MedicationDashboard,
-        MedicationPrescription, PrescriptionStatus,
+        ExternalMedicationMovement, MedicationAdministration, MedicationAdministrationResult,
+        MedicationDashboard, MedicationPrescription, MedicationSyncResult, PrescriptionStatus,
     },
 };
 
@@ -36,6 +37,22 @@ struct LockedPrescription {
     status: String,
     expires_at: NaiveDate,
     today: NaiveDate,
+}
+
+#[derive(FromRow)]
+struct LockedMovementPrescription {
+    stock_quantity: i32,
+    status: String,
+}
+
+#[derive(FromRow)]
+struct ExistingMedicationSync {
+    event_id: Uuid,
+    prescription_id: Uuid,
+    operation: String,
+    quantity: i32,
+    stock_before: i32,
+    stock_after: i32,
 }
 
 #[async_trait]
@@ -302,6 +319,132 @@ impl MedicationRepository for PgMedicationRepository {
             administration,
             stock_quantity,
             low_stock: is_low_stock(stock_quantity, prescription.low_stock_threshold),
+        })
+    }
+
+    async fn sync_external_movement(
+        &self,
+        unit_id: Uuid,
+        actor_id: Uuid,
+        movement: ExternalMedicationMovement,
+    ) -> Result<MedicationSyncResult, MedicationError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
+            .bind(unit_id.to_string())
+            .bind(&movement.external_event_id)
+            .execute(&mut *tx)
+            .await?;
+
+        if let Some(existing) = sqlx::query_as::<_, ExistingMedicationSync>(
+            "SELECT id AS event_id, prescription_id, operation, quantity,
+                    stock_before, stock_after
+             FROM medication_sync_events
+             WHERE unit_id = $1 AND external_event_id = $2",
+        )
+        .bind(unit_id)
+        .bind(&movement.external_event_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            if existing.prescription_id != movement.prescription_id
+                || existing.operation != movement.operation.as_str()
+                || existing.quantity != movement.quantity
+            {
+                return Err(MedicationError::ExternalEventConflict);
+            }
+            tx.commit().await?;
+            return Ok(MedicationSyncResult {
+                event_id: existing.event_id,
+                external_event_id: movement.external_event_id,
+                prescription_id: existing.prescription_id,
+                operation: movement.operation,
+                quantity: existing.quantity,
+                stock_before: existing.stock_before,
+                stock_after: existing.stock_after,
+                replayed: true,
+            });
+        }
+
+        let prescription = sqlx::query_as::<_, LockedMovementPrescription>(
+            "SELECT stock_quantity, status
+             FROM prescriptions
+             WHERE id = $1 AND unit_id = $2
+             FOR UPDATE",
+        )
+        .bind(movement.prescription_id)
+        .bind(unit_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(MedicationError::NotFound)?;
+        if prescription.status != PrescriptionStatus::Active.as_str() {
+            return Err(MedicationError::InactivePrescription);
+        }
+        let stock_after = stock_movement_result(
+            prescription.stock_quantity,
+            movement.quantity,
+            movement.operation,
+        )?;
+
+        let event_id = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO medication_sync_events (
+                 unit_id, external_event_id, prescription_id, operation, quantity,
+                 stock_before, stock_after
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             RETURNING id",
+        )
+        .bind(unit_id)
+        .bind(&movement.external_event_id)
+        .bind(movement.prescription_id)
+        .bind(movement.operation.as_str())
+        .bind(movement.quantity)
+        .bind(prescription.stock_quantity)
+        .bind(stock_after)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "UPDATE prescriptions
+             SET stock_quantity = $3, updated_at = now()
+             WHERE id = $1 AND unit_id = $2",
+        )
+        .bind(movement.prescription_id)
+        .bind(unit_id)
+        .bind(stock_after)
+        .execute(&mut *tx)
+        .await?;
+        let action = match movement.operation {
+            crate::domain::medications::StockMovementOperation::In => "external_stock_in",
+            crate::domain::medications::StockMovementOperation::Out => "external_stock_out",
+        };
+        insert_audit(
+            &mut tx,
+            unit_id,
+            Some(actor_id),
+            "medication_sync_event",
+            event_id,
+            action,
+            serde_json::json!({
+                "external_event_id": movement.external_event_id,
+                "prescription_id": movement.prescription_id,
+                "operation": movement.operation.as_str(),
+                "quantity": movement.quantity,
+                "stock_before": prescription.stock_quantity,
+                "stock_after": stock_after,
+            }),
+        )
+        .await?;
+        tx.commit().await?;
+
+        Ok(MedicationSyncResult {
+            event_id,
+            external_event_id: movement.external_event_id,
+            prescription_id: movement.prescription_id,
+            operation: movement.operation,
+            quantity: movement.quantity,
+            stock_before: prescription.stock_quantity,
+            stock_after,
+            replayed: false,
         })
     }
 }

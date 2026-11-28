@@ -129,6 +129,10 @@ pub fn router(
             "/api/medications/prescriptions/{prescription_id}/administrations",
             axum::routing::post(medication_routes::register_administration),
         )
+        .route(
+            "/api/integrations/medications/sync",
+            post(medication_routes::sync_external_movement),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             super::auth::authenticate,

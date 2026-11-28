@@ -6,7 +6,7 @@ use crate::{
     application::compliance::{CompletePasInput, CreateAttendanceInput, CreatePasInput},
     application::medications::{AdministrationInput, PrescriptionInput},
     domain::compliance::{CriticalPendencyKind, PasPlanType},
-    domain::medications::{AdministrationStatus, PrescriptionStatus},
+    domain::medications::{AdministrationStatus, PrescriptionStatus, StockMovementOperation},
 };
 
 #[derive(Deserialize)]
@@ -142,6 +142,14 @@ pub struct RegisterAdministration {
     pub status: AdministrationStatus,
     pub notes: Option<String>,
     pub recorded_by: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+pub struct ExternalMedicationMovementWrite {
+    pub external_event_id: String,
+    pub prescription_id: Uuid,
+    pub operation: StockMovementOperation,
+    pub quantity: i32,
 }
 
 impl From<RegisterAdministration> for AdministrationInput {

@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::{application::medications::MedicationError, domain::medications::PrescriptionStatus};
 
 use super::{
-    dto::{PrescriptionWrite, RegisterAdministration, UnitQuery},
+    dto::{ExternalMedicationMovementWrite, PrescriptionWrite, RegisterAdministration, UnitQuery},
     routes::AppState,
 };
 
@@ -65,6 +65,30 @@ pub async fn register_administration(
     Ok((StatusCode::CREATED, Json(result)))
 }
 
+pub async fn sync_external_movement(
+    State(state): State<AppState>,
+    axum::extract::Extension(auth): axum::extract::Extension<crate::domain::auth::AuthContext>,
+    Json(input): Json<ExternalMedicationMovementWrite>,
+) -> Result<impl IntoResponse, MedicationError> {
+    let result = state
+        .medication_service
+        .sync_external_movement(
+            auth.unit_id,
+            auth.user_id(),
+            input.external_event_id,
+            input.prescription_id,
+            input.operation,
+            input.quantity,
+        )
+        .await?;
+    let status = if result.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(result)))
+}
+
 impl IntoResponse for MedicationError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
@@ -73,6 +97,14 @@ impl IntoResponse for MedicationError {
             MedicationError::InsufficientStock => (
                 StatusCode::CONFLICT,
                 "estoque insuficiente para administrar a dose",
+            ),
+            MedicationError::ExternalEventConflict => (
+                StatusCode::CONFLICT,
+                "external_event_id já foi usado com outro conteúdo",
+            ),
+            MedicationError::StockOverflow => (
+                StatusCode::CONFLICT,
+                "movimento excede o limite de estoque suportado",
             ),
             MedicationError::InactivePrescription => {
                 (StatusCode::CONFLICT, "prescrição não está ativa")

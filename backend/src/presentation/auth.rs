@@ -167,6 +167,9 @@ fn write_resource(request: &Request<Body>) -> Option<ProtectedWrite> {
         (&axum::http::Method::POST, "/api/medications/prescriptions") => {
             Some(ProtectedWrite::Prescription)
         }
+        (&axum::http::Method::POST, "/api/integrations/medications/sync") => {
+            Some(ProtectedWrite::Prescription)
+        }
         (&axum::http::Method::PUT, path) if path.starts_with("/api/medications/prescriptions/") => {
             Some(ProtectedWrite::Prescription)
         }
@@ -213,10 +216,14 @@ impl IntoResponse for AuthError {
 
 #[cfg(test)]
 mod tests {
-    use axum::{http::StatusCode, response::IntoResponse};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+        response::IntoResponse,
+    };
     use uuid::Uuid;
 
-    use super::{can_list_users, require_write, AuthError};
+    use super::{can_list_users, require_write, write_resource, AuthError};
     use crate::domain::auth::{validate_unit_scope, AuthContext, ProtectedWrite, Role};
 
     #[test]
@@ -241,6 +248,20 @@ mod tests {
         let error = require_write(&context, ProtectedWrite::Prescription)
             .expect_err("caregivers cannot create prescriptions");
         assert_eq!(error.into_response().status(), StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn external_medication_sync_uses_prescription_rbac() {
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/integrations/medications/sync")
+            .body(Body::empty())
+            .expect("valid request");
+        let resource = write_resource(&request).expect("sync route is protected");
+
+        assert_eq!(resource, ProtectedWrite::Prescription);
+        assert!(!Role::Caregiver.can_write(resource));
+        assert!(Role::TechnicalStaff.can_write(resource));
     }
 
     #[test]

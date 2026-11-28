@@ -67,7 +67,7 @@ CREATE ROLE srt_app LOGIN PASSWORD 'senha-local-da-aplicacao';
 CREATE DATABASE srt_gestao OWNER srt_migrator;
 ```
 
-Execute no PostgreSQL em `127.0.0.1:5433`. As migrations `001` a `008` devem
+Execute no PostgreSQL em `127.0.0.1:5433`. As migrations `001` a `009` devem
 ser aplicadas em ordem; os arquivos de seed incluem dados sintéticos locais:
 
 ```sh
@@ -92,6 +92,7 @@ GRANT SELECT, INSERT, UPDATE ON prescriptions TO srt_app;
 GRANT SELECT, INSERT ON medication_administrations TO srt_app;
 GRANT SELECT, INSERT, UPDATE ON pas_plans TO srt_app;
 GRANT SELECT, INSERT ON technical_attendances TO srt_app;
+GRANT SELECT, INSERT ON medication_sync_events TO srt_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_logs FROM srt_app;
 ```
 
@@ -161,6 +162,9 @@ Unidade sintética: `11111111-1111-4111-8111-111111111111` (`SRT Unidade Modelo`
   `/api/shifts/{shift_id}`.
 - `GET /api/medications` e rotas de receitas/administrações em
   `/api/medications/prescriptions`.
+- `POST /api/integrations/medications/sync` — sincroniza entrada (`in`) ou
+  saída (`out`) por `prescription_id`; `external_event_id` é idempotente por
+  unidade e exige perfil de coordenador ou equipe técnica.
 - `GET /api/compliance/dashboard` e rotas PAS/atendimentos em
   `/api/compliance`.
 - `GET /api/pendencies` — fila crítica da unidade; o filtro `kind` é opcional
