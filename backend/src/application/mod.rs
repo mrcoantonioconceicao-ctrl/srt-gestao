@@ -5,6 +5,7 @@ pub mod auth;
 pub mod compliance;
 pub mod management;
 pub mod medications;
+pub mod resident_chart;
 
 pub use repository::ShiftRepository;
 pub use service::{AppError, ShiftService};

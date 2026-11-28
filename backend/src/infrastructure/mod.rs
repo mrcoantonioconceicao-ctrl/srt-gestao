@@ -4,3 +4,4 @@ pub mod compliance;
 pub mod management;
 pub mod medications;
 pub mod postgres;
+pub mod resident_chart;

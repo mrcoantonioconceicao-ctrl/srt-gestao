@@ -168,6 +168,8 @@ h2 { margin: 0; color: #2c3d34; font-size: 17px; letter-spacing: -.025em; }
 .management-list-row > div span { color: #849188; font-size: 10px; overflow-wrap: anywhere; }
 .compact-field { min-width: 130px; }
 .compact-field select { padding: 7px; }
+.chart-filters { grid-template-columns: minmax(230px, 1fr) minmax(220px, .7fr); }
+.chart-card { margin-top: 20px; }
 
 @media (max-width: 760px) {
   .page-shell { padding: 0 18px 24px; }

@@ -12,6 +12,7 @@ use infrastructure::compliance::PgComplianceRepository;
 use infrastructure::management::PgManagementRepository;
 use infrastructure::medications::PgMedicationRepository;
 use infrastructure::postgres::PgShiftRepository;
+use infrastructure::resident_chart::PgResidentChartRepository;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -55,6 +56,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let management_service = Arc::new(application::management::ManagementService::new(
         management_repository,
     ));
+    let resident_chart_repository = Arc::new(PgResidentChartRepository::new(pool.clone()));
+    let resident_chart_service = Arc::new(application::resident_chart::ResidentChartService::new(
+        resident_chart_repository,
+    ));
     let origins = config
         .frontend_origins
         .iter()
@@ -66,6 +71,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         compliance_service,
         auth_service,
         management_service,
+        resident_chart_service,
         pool,
     )
     .layer(

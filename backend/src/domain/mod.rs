@@ -35,3 +35,4 @@ pub struct Evolution {
 pub mod auth;
 pub mod compliance;
 pub mod medications;
+pub mod resident_chart;

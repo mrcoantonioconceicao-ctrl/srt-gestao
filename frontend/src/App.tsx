@@ -8,6 +8,7 @@ import CompliancePage from "./features/compliance/CompliancePage";
 import LoginPage from "./features/auth/LoginPage";
 import ShiftHandoverPage from "./features/shifts/ShiftHandoverPage";
 import ManagementPage from "./features/management/ManagementPage";
+import ResidentChartPage from "./features/resident-chart/ResidentChartPage";
 
 type LoginResponse = {
   access_token: string;
@@ -27,7 +28,7 @@ export default function App() {
   const [loginError, setLoginError] = useState("");
   const [date, setDate] = useState(todayLocal);
   const [activeModule, setActiveModule] = useState<
-    "shifts" | "medications" | "compliance" | "management"
+    "shifts" | "medications" | "compliance" | "management" | "resident-chart"
   >("shifts");
 
   useEffect(() => {
@@ -130,6 +131,13 @@ export default function App() {
             Turno e Evoluções
           </button>
           <button
+            className={activeModule === "resident-chart" ? "module-tab active" : "module-tab"}
+            type="button"
+            onClick={() => setActiveModule("resident-chart")}
+          >
+            Visão 360°
+          </button>
+          <button
             className={
               activeModule === "medications" ? "module-tab active" : "module-tab"
             }
@@ -154,7 +162,9 @@ export default function App() {
           </button>
         </div>
       </nav>
-      {activeModule === "management" ? (
+      {activeModule === "resident-chart" ? (
+        <ResidentChartPage />
+      ) : activeModule === "management" ? (
         <ManagementPage role={session.user.role} />
       ) : activeModule === "shifts" ? (
         <ShiftHandoverPage

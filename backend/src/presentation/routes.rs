@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::application::{
     auth::AuthService, compliance::ComplianceService, management::ManagementService,
-    medications::MedicationService, AppError, ShiftService,
+    medications::MedicationService, resident_chart::ResidentChartService, AppError, ShiftService,
 };
 use crate::domain::auth::AuthContext;
 
@@ -31,6 +31,7 @@ pub(super) struct AppState {
     pub(super) compliance_service: Arc<ComplianceService>,
     pub(super) auth_service: Arc<AuthService>,
     pub(super) management_service: Arc<ManagementService>,
+    pub(super) resident_chart_service: Arc<ResidentChartService>,
     pub(super) pool: PgPool,
 }
 
@@ -40,6 +41,7 @@ pub fn router(
     compliance_service: Arc<ComplianceService>,
     auth_service: Arc<AuthService>,
     management_service: Arc<ManagementService>,
+    resident_chart_service: Arc<ResidentChartService>,
     pool: PgPool,
 ) -> Router {
     let state = AppState {
@@ -48,6 +50,7 @@ pub fn router(
         compliance_service,
         auth_service,
         management_service,
+        resident_chart_service,
         pool,
     };
     let public_routes = Router::<AppState>::new()
@@ -61,6 +64,10 @@ pub fn router(
         .route(
             "/api/residents/{resident_id}",
             patch(super::management::update_resident),
+        )
+        .route(
+            "/api/residents/{resident_id}/chart",
+            get(super::resident_chart::chart),
         )
         .route(
             "/api/users",
