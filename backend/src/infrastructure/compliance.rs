@@ -1,7 +1,8 @@
 use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
@@ -10,8 +11,9 @@ use crate::{
         CreatePasInput,
     },
     domain::compliance::{
-        days_overdue, days_without_technical_attendance, is_periodic_critical,
-        is_technical_attendance_overdue, ComplianceDashboard, PasPlan, PasStatus,
+        days_overdue, days_without_technical_attendance, is_no_attendance_30d, is_pas_due_soon,
+        is_periodic_critical, is_technical_attendance_overdue, ComplianceDashboard,
+        CriticalPendency, CriticalPendencyKind, CriticalPendencyQueue, PasPlan, PasStatus,
         TechnicalAttendance,
     },
 };
@@ -26,6 +28,16 @@ impl PgComplianceRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+}
+
+#[derive(FromRow)]
+struct CriticalPendencyCandidate {
+    resident_id: Uuid,
+    resident_name: String,
+    admitted_at: Option<NaiveDate>,
+    due_date: Option<NaiveDate>,
+    last_attended_at: Option<DateTime<Utc>>,
+    as_of: NaiveDate,
 }
 
 #[async_trait]
@@ -148,6 +160,108 @@ impl ComplianceRepository for PgComplianceRepository {
             resident.attendance_reference_missing = resident.days_without_attendance.is_none();
         }
         Ok(dashboard)
+    }
+
+    async fn critical_pendencies(
+        &self,
+        unit_id: Uuid,
+        actor_id: Uuid,
+        kind: Option<CriticalPendencyKind>,
+    ) -> Result<CriticalPendencyQueue, ComplianceError> {
+        let mut tx = self.pool.begin().await?;
+        let candidates = sqlx::query_as::<_, CriticalPendencyCandidate>(
+            "WITH calendar AS (
+                 SELECT timezone('UTC', now())::date AS as_of
+             )
+             SELECT r.id AS resident_id, r.full_name AS resident_name, r.admitted_at,
+                    p.due_date, a.last_attended_at, c.as_of
+             FROM residents r
+             CROSS JOIN calendar c
+             LEFT JOIN LATERAL (
+                 SELECT due_date
+                 FROM pas_plans
+                 WHERE unit_id = r.unit_id AND resident_id = r.id
+                   AND plan_type = 'periodic'
+                   AND status IN ('incomplete', 'pending')
+                 ORDER BY due_date ASC, created_at DESC
+                 LIMIT 1
+             ) p ON TRUE
+             LEFT JOIN LATERAL (
+                 SELECT max(attended_at) AS last_attended_at
+                 FROM technical_attendances
+                 WHERE unit_id = r.unit_id AND resident_id = r.id
+             ) a ON TRUE
+             WHERE r.unit_id = $1 AND r.active = TRUE
+             ORDER BY r.full_name",
+        )
+        .bind(unit_id)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let as_of = candidates
+            .first()
+            .map(|candidate| candidate.as_of)
+            .unwrap_or_else(|| Utc::now().date_naive());
+        let mut items = Vec::new();
+        for candidate in candidates {
+            if let Some(due_date) = candidate
+                .due_date
+                .filter(|due_date| is_pas_due_soon(*due_date, as_of))
+                .filter(|_| kind.map_or(true, |filter| filter == CriticalPendencyKind::PasDueSoon))
+            {
+                items.push(CriticalPendency {
+                    resident_id: candidate.resident_id,
+                    resident_name: candidate.resident_name.clone(),
+                    kind: CriticalPendencyKind::PasDueSoon,
+                    due_date: Some(due_date),
+                    days_until_due: Some(due_date.signed_duration_since(as_of).num_days() as i32),
+                    admitted_at: candidate.admitted_at,
+                    last_attended_at: candidate.last_attended_at.clone(),
+                    days_without_attendance: None,
+                });
+            }
+
+            let days_without_attendance = days_without_technical_attendance(
+                candidate
+                    .last_attended_at
+                    .as_ref()
+                    .map(|value| value.date_naive()),
+                candidate.admitted_at,
+                as_of,
+            );
+            if days_without_attendance.is_some_and(is_no_attendance_30d)
+                && kind.map_or(true, |filter| {
+                    filter == CriticalPendencyKind::NoAttendance30d
+                })
+            {
+                items.push(CriticalPendency {
+                    resident_id: candidate.resident_id,
+                    resident_name: candidate.resident_name,
+                    kind: CriticalPendencyKind::NoAttendance30d,
+                    due_date: None,
+                    days_until_due: None,
+                    admitted_at: candidate.admitted_at,
+                    last_attended_at: candidate.last_attended_at,
+                    days_without_attendance,
+                });
+            }
+        }
+
+        insert_audit(
+            &mut tx,
+            unit_id,
+            Some(actor_id),
+            "pendency_queue",
+            unit_id,
+            "viewed",
+            serde_json::json!({
+                "kind": kind.map(CriticalPendencyKind::as_str),
+                "count": items.len(),
+            }),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(CriticalPendencyQueue { as_of, items })
     }
 
     async fn create_pas(

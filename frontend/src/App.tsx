@@ -9,6 +9,8 @@ import LoginPage from "./features/auth/LoginPage";
 import ShiftHandoverPage from "./features/shifts/ShiftHandoverPage";
 import ManagementPage from "./features/management/ManagementPage";
 import ResidentChartPage from "./features/resident-chart/ResidentChartPage";
+import CriticalPendenciesPage from "./features/pendencies/CriticalPendenciesPage";
+import AssistantPage from "./features/assistant/AssistantPage";
 
 type LoginResponse = {
   access_token: string;
@@ -28,7 +30,13 @@ export default function App() {
   const [loginError, setLoginError] = useState("");
   const [date, setDate] = useState(todayLocal);
   const [activeModule, setActiveModule] = useState<
-    "shifts" | "medications" | "compliance" | "management" | "resident-chart"
+    | "shifts"
+    | "medications"
+    | "compliance"
+    | "management"
+    | "resident-chart"
+    | "pendencies"
+    | "assistant"
   >("shifts");
 
   useEffect(() => {
@@ -154,6 +162,20 @@ export default function App() {
             Pendências e PAS
           </button>
           <button
+            className={activeModule === "pendencies" ? "module-tab active" : "module-tab"}
+            type="button"
+            onClick={() => setActiveModule("pendencies")}
+          >
+            Fila Crítica
+          </button>
+          <button
+            className={activeModule === "assistant" ? "module-tab active" : "module-tab"}
+            type="button"
+            onClick={() => setActiveModule("assistant")}
+          >
+            Assistente Guiado
+          </button>
+          <button
             className={activeModule === "management" ? "module-tab active" : "module-tab"}
             type="button"
             onClick={() => setActiveModule("management")}
@@ -164,6 +186,10 @@ export default function App() {
       </nav>
       {activeModule === "resident-chart" ? (
         <ResidentChartPage />
+      ) : activeModule === "assistant" ? (
+        <AssistantPage />
+      ) : activeModule === "pendencies" ? (
+        <CriticalPendenciesPage />
       ) : activeModule === "management" ? (
         <ManagementPage role={session.user.role} />
       ) : activeModule === "shifts" ? (

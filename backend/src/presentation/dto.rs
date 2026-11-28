@@ -5,13 +5,18 @@ use uuid::Uuid;
 use crate::{
     application::compliance::{CompletePasInput, CreateAttendanceInput, CreatePasInput},
     application::medications::{AdministrationInput, PrescriptionInput},
-    domain::compliance::PasPlanType,
+    domain::compliance::{CriticalPendencyKind, PasPlanType},
     domain::medications::{AdministrationStatus, PrescriptionStatus},
 };
 
 #[derive(Deserialize)]
 pub struct UnitQuery {
     pub unit_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+pub struct CriticalPendencyQuery {
+    pub kind: Option<CriticalPendencyKind>,
 }
 
 #[derive(Deserialize)]

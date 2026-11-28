@@ -9,10 +9,11 @@ pub async fn insert_audit(
     entity_id: Uuid,
     action: &str,
     details: serde_json::Value,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar(
         "INSERT INTO audit_logs (unit_id, actor_id, entity_type, entity_id, action, details)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id",
     )
     .bind(unit_id)
     .bind(actor_id)
@@ -20,7 +21,6 @@ pub async fn insert_audit(
     .bind(entity_id)
     .bind(action)
     .bind(details)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .fetch_one(&mut **tx)
+    .await
 }

@@ -13,8 +13,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::{
-    auth::AuthService, compliance::ComplianceService, management::ManagementService,
-    medications::MedicationService, resident_chart::ResidentChartService, AppError, ShiftService,
+    assistant::AssistantService, auth::AuthService, compliance::ComplianceService,
+    management::ManagementService, medications::MedicationService,
+    resident_chart::ResidentChartService, AppError, ShiftService,
 };
 use crate::domain::auth::AuthContext;
 
@@ -32,6 +33,7 @@ pub(super) struct AppState {
     pub(super) auth_service: Arc<AuthService>,
     pub(super) management_service: Arc<ManagementService>,
     pub(super) resident_chart_service: Arc<ResidentChartService>,
+    pub(super) assistant_service: Arc<AssistantService>,
     pub(super) pool: PgPool,
 }
 
@@ -42,6 +44,7 @@ pub fn router(
     auth_service: Arc<AuthService>,
     management_service: Arc<ManagementService>,
     resident_chart_service: Arc<ResidentChartService>,
+    assistant_service: Arc<AssistantService>,
     pool: PgPool,
 ) -> Router {
     let state = AppState {
@@ -51,6 +54,7 @@ pub fn router(
         auth_service,
         management_service,
         resident_chart_service,
+        assistant_service,
         pool,
     };
     let public_routes = Router::<AppState>::new()
@@ -69,6 +73,7 @@ pub fn router(
             "/api/residents/{resident_id}/chart",
             get(super::resident_chart::chart),
         )
+        .route("/api/assistant/draft", post(super::assistant::draft))
         .route(
             "/api/users",
             get(super::management::list_users).post(super::management::create_user),
@@ -98,6 +103,10 @@ pub fn router(
         .route(
             "/api/compliance/dashboard",
             get(compliance_routes::dashboard),
+        )
+        .route(
+            "/api/pendencies",
+            get(compliance_routes::critical_pendencies),
         )
         .route("/api/compliance/pas", post(compliance_routes::create_pas))
         .route(

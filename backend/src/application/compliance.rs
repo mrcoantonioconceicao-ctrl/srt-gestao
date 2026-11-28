@@ -6,7 +6,8 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::domain::compliance::{
-    ComplianceDashboard, PasPlan, PasPlanType, PasStatus, TechnicalAttendance,
+    ComplianceDashboard, CriticalPendencyKind, CriticalPendencyQueue, PasPlan, PasPlanType,
+    PasStatus, TechnicalAttendance,
 };
 
 #[derive(Debug, Error)]
@@ -55,6 +56,12 @@ pub struct CreateAttendanceInput {
 #[async_trait]
 pub trait ComplianceRepository: Send + Sync {
     async fn dashboard(&self, unit_id: Uuid) -> Result<ComplianceDashboard, ComplianceError>;
+    async fn critical_pendencies(
+        &self,
+        unit_id: Uuid,
+        actor_id: Uuid,
+        kind: Option<CriticalPendencyKind>,
+    ) -> Result<CriticalPendencyQueue, ComplianceError>;
     async fn create_pas(
         &self,
         unit_id: Uuid,
@@ -85,6 +92,17 @@ impl ComplianceService {
 
     pub async fn dashboard(&self, unit_id: Uuid) -> Result<ComplianceDashboard, ComplianceError> {
         self.repository.dashboard(unit_id).await
+    }
+
+    pub async fn critical_pendencies(
+        &self,
+        unit_id: Uuid,
+        actor_id: Uuid,
+        kind: Option<CriticalPendencyKind>,
+    ) -> Result<CriticalPendencyQueue, ComplianceError> {
+        self.repository
+            .critical_pendencies(unit_id, actor_id, kind)
+            .await
     }
 
     pub async fn create_pas(

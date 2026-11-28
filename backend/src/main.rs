@@ -7,6 +7,7 @@ mod presentation;
 
 use std::{error::Error, net::SocketAddr, sync::Arc};
 
+use infrastructure::assistant::PgAssistantRepository;
 use infrastructure::auth::PgAuthRepository;
 use infrastructure::compliance::PgComplianceRepository;
 use infrastructure::management::PgManagementRepository;
@@ -60,6 +61,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let resident_chart_service = Arc::new(application::resident_chart::ResidentChartService::new(
         resident_chart_repository,
     ));
+    let assistant_repository = Arc::new(PgAssistantRepository::new(pool.clone()));
+    let assistant_service = Arc::new(application::assistant::AssistantService::new(
+        assistant_repository,
+    ));
     let origins = config
         .frontend_origins
         .iter()
@@ -72,6 +77,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         auth_service,
         management_service,
         resident_chart_service,
+        assistant_service,
         pool,
     )
     .layer(

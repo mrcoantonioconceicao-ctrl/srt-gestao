@@ -40,6 +40,13 @@ na interface não substitui esses controles.
 5. **Gestão da Unidade:** cadastro/atualização de moradores, gestão de usuários
    pelo coordenador, troca da própria senha, auditoria da migration `008` e
    exportação do relatório operacional em CSV.
+6. **Visão 360° do Morador:** linha do tempo de evoluções, medicações, PAS e
+   atendimentos técnicos, limitada à unidade autenticada.
+7. **Fila de Pendências Críticas:** PAS periódico vencido ou com vencimento em
+    até 5 dias e ausência de atendimento técnico há 30 dias ou mais.
+8. **Assistente Guiado:** rascunhos determinísticos para evolução diária,
+    revisão do PAS e relato de incidente. Respostas ausentes são indicadas, e os
+    fatos vêm dos registros consultados, sem geração de dados clínicos.
 
 ## Execução local
 
@@ -156,6 +163,13 @@ Unidade sintética: `11111111-1111-4111-8111-111111111111` (`SRT Unidade Modelo`
   `/api/medications/prescriptions`.
 - `GET /api/compliance/dashboard` e rotas PAS/atendimentos em
   `/api/compliance`.
+- `GET /api/pendencies` — fila crítica da unidade; o filtro `kind` é opcional
+  (`pas_due_soon` ou `no_attendance_30d`); retorna `as_of` e `items`.
+- `POST /api/assistant/draft` — gera rascunho autenticado a partir do morador,
+  modelo e respostas informadas. Consulta medicações ativas, último atendimento
+  técnico e pendências PAS/atendimento; retorna `draft_text`, `missing_fields`,
+  `grounded_facts` e `audit_id`, registrando conteúdo e fatos em `audit_logs`.
+  A revisão do PAS respeita o RBAC existente.
 - `GET /api/users`, `POST /api/users`,
   `PATCH /api/users/{id}/status` — gestão de usuários exclusiva do coordenador.
 - `POST /api/auth/change-password` — troca da própria senha.
@@ -165,6 +179,20 @@ Todas as rotas `/api/*`, exceto o login, exigem
 `Authorization: Bearer <token>`. O backend deriva unidade e autoria da sessão.
 O estoque é reduzido apenas quando uma dose é registrada como administrada;
 recusa ou pendência não reduz a quantidade.
+
+Exemplo de corpo para `POST /api/assistant/draft`:
+
+```json
+{
+  "resident_id": "<uuid>",
+  "template": "daily_evolution",
+  "answers": {
+    "observations": "Participou da atividade",
+    "interventions": "Acompanhamento realizado",
+    "response": "Resposta observada"
+  }
+}
+```
 
 ## Métricas observadas
 

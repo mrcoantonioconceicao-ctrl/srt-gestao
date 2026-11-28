@@ -4,6 +4,40 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+pub enum CriticalPendencyKind {
+    PasDueSoon,
+    NoAttendance30d,
+}
+
+impl CriticalPendencyKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PasDueSoon => "pas_due_soon",
+            Self::NoAttendance30d => "no_attendance_30d",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct CriticalPendency {
+    pub resident_id: Uuid,
+    pub resident_name: String,
+    pub kind: CriticalPendencyKind,
+    pub due_date: Option<NaiveDate>,
+    pub days_until_due: Option<i32>,
+    pub admitted_at: Option<NaiveDate>,
+    pub last_attended_at: Option<DateTime<Utc>>,
+    pub days_without_attendance: Option<i32>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CriticalPendencyQueue {
+    pub as_of: NaiveDate,
+    pub items: Vec<CriticalPendency>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum PasPlanType {
     Initial,
     Periodic,
@@ -114,6 +148,10 @@ pub fn is_periodic_critical(days_overdue: i32) -> bool {
     days_overdue >= 5
 }
 
+pub fn is_pas_due_soon(due_date: NaiveDate, today: NaiveDate) -> bool {
+    due_date.signed_duration_since(today).num_days() <= 5
+}
+
 pub fn days_without_technical_attendance(
     last_attended_at: Option<NaiveDate>,
     admitted_at: Option<NaiveDate>,
@@ -131,14 +169,34 @@ pub fn is_technical_attendance_overdue(days_without_attendance: i32) -> bool {
     days_without_attendance > 30
 }
 
+pub fn is_no_attendance_30d(days_without_attendance: i32) -> bool {
+    days_without_attendance >= 30
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::{Duration, NaiveDate};
 
     use super::{
-        days_overdue, days_without_technical_attendance, is_periodic_critical,
-        is_technical_attendance_overdue,
+        days_overdue, days_without_technical_attendance, is_no_attendance_30d, is_pas_due_soon,
+        is_periodic_critical, is_technical_attendance_overdue,
     };
+
+    #[test]
+    fn periodic_pas_is_critical_when_overdue_or_due_within_five_days() {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 27).expect("valid date");
+        assert!(is_pas_due_soon(today - Duration::days(1), today));
+        assert!(is_pas_due_soon(today, today));
+        assert!(is_pas_due_soon(today + Duration::days(5), today));
+        assert!(!is_pas_due_soon(today + Duration::days(6), today));
+    }
+
+    #[test]
+    fn no_attendance_rule_includes_exactly_thirty_days() {
+        assert!(!is_no_attendance_30d(29));
+        assert!(is_no_attendance_30d(30));
+        assert!(is_no_attendance_30d(31));
+    }
 
     #[test]
     fn periodic_pas_is_critical_from_five_days_overdue() {

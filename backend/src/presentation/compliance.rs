@@ -8,9 +8,12 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::application::compliance::ComplianceError;
+use crate::domain::auth::AuthContext;
 
 use super::{
-    dto::{CompletePasWrite, PasPlanWrite, TechnicalAttendanceWrite, UnitQuery},
+    dto::{
+        CompletePasWrite, CriticalPendencyQuery, PasPlanWrite, TechnicalAttendanceWrite, UnitQuery,
+    },
     routes::AppState,
 };
 
@@ -23,6 +26,19 @@ pub async fn dashboard(
         state
             .compliance_service
             .dashboard(query.unit_id.unwrap_or(auth.unit_id))
+            .await?,
+    ))
+}
+
+pub async fn critical_pendencies(
+    State(state): State<AppState>,
+    Query(query): Query<CriticalPendencyQuery>,
+    axum::extract::Extension(auth): axum::extract::Extension<AuthContext>,
+) -> Result<impl IntoResponse, ComplianceError> {
+    Ok(Json(
+        state
+            .compliance_service
+            .critical_pendencies(auth.unit_id, auth.user_id(), query.kind)
             .await?,
     ))
 }
