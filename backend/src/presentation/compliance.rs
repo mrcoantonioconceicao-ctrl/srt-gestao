@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -7,7 +7,9 @@ use axum::{
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::application::compliance::ComplianceError;
+use crate::application::compliance::{
+    CompletePasInput, ComplianceError, CreateAttendanceInput, CreatePasInput,
+};
 use crate::domain::auth::AuthContext;
 
 use super::{
@@ -20,20 +22,16 @@ use super::{
 pub async fn dashboard(
     State(state): State<AppState>,
     Query(query): Query<UnitQuery>,
-    axum::extract::Extension(auth): axum::extract::Extension<crate::domain::auth::AuthContext>,
+    Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, ComplianceError> {
-    Ok(Json(
-        state
-            .compliance_service
-            .dashboard(query.unit_id.unwrap_or(auth.unit_id))
-            .await?,
-    ))
+    let _ = query.unit_id;
+    Ok(Json(state.compliance_service.dashboard(auth.unit_id).await?))
 }
 
 pub async fn critical_pendencies(
     State(state): State<AppState>,
     Query(query): Query<CriticalPendencyQuery>,
-    axum::extract::Extension(auth): axum::extract::Extension<AuthContext>,
+    Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, ComplianceError> {
     Ok(Json(
         state
@@ -45,11 +43,16 @@ pub async fn critical_pendencies(
 
 pub async fn create_pas(
     State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
     Json(input): Json<PasPlanWrite>,
 ) -> Result<impl IntoResponse, ComplianceError> {
+    let _ = input.unit_id;
+    let mut pas_input: CreatePasInput = input.into();
+    pas_input.responsible_name = auth.user_name.clone();
+    pas_input.recorded_by = Some(auth.user_id());
     let plan = state
         .compliance_service
-        .create_pas(input.unit_id, input.into())
+        .create_pas(auth.unit_id, pas_input)
         .await?;
     Ok((StatusCode::CREATED, Json(plan)))
 }
@@ -57,22 +60,30 @@ pub async fn create_pas(
 pub async fn complete_pas(
     State(state): State<AppState>,
     Path(pas_id): Path<Uuid>,
+    Extension(auth): Extension<AuthContext>,
     Json(input): Json<CompletePasWrite>,
 ) -> Result<impl IntoResponse, ComplianceError> {
+    let _ = input.unit_id;
+    let mut complete_input: CompletePasInput = input.into();
+    complete_input.recorded_by = Some(auth.user_id());
     let plan = state
         .compliance_service
-        .complete_pas(input.unit_id, pas_id, input.into())
+        .complete_pas(auth.unit_id, pas_id, complete_input)
         .await?;
     Ok(Json(plan))
 }
 
 pub async fn create_attendance(
     State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
     Json(input): Json<TechnicalAttendanceWrite>,
 ) -> Result<impl IntoResponse, ComplianceError> {
+    let _ = input.unit_id;
+    let mut attendance_input: CreateAttendanceInput = input.into();
+    attendance_input.recorded_by = Some(auth.user_id());
     let attendance = state
         .compliance_service
-        .create_attendance(input.unit_id, input.into())
+        .create_attendance(auth.unit_id, attendance_input)
         .await?;
     Ok((StatusCode::CREATED, Json(attendance)))
 }

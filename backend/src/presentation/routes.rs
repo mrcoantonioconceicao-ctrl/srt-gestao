@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Extension, FromRef, Path, Query, State},
-    http::StatusCode,
-    middleware,
+    body::Body,
+    extract::{DefaultBodyLimit, Extension, FromRef, Path, Query, State},
+    http::{header, HeaderValue, Request, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, patch, post},
     Json, Router,
@@ -59,7 +60,8 @@ pub fn router(
     };
     let public_routes = Router::<AppState>::new()
         .route("/health", get(health::health))
-        .route("/api/auth/login", axum::routing::post(super::auth::login));
+        .route("/api/auth/login", axum::routing::post(super::auth::login))
+        .layer(DefaultBodyLimit::max(16 * 1024));
     let protected_routes = Router::<AppState>::new()
         .route(
             "/api/residents",
@@ -137,7 +139,36 @@ pub fn router(
             state.clone(),
             super::auth::authenticate,
         ));
-    public_routes.merge(protected_routes).with_state(state)
+    public_routes
+        .merge(protected_routes)
+        .layer(middleware::from_fn(security_headers))
+        .with_state(state)
+}
+
+async fn security_headers(request: Request<Body>, next: Next) -> Response {
+    let is_api = request.uri().path().starts_with("/api/");
+    let mut response = next.run(request).await;
+    apply_security_headers(response.headers_mut(), is_api);
+    response
+}
+
+fn apply_security_headers(headers: &mut axum::http::HeaderMap, is_api: bool) {
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    );
+    if is_api {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
 }
 
 impl FromRef<AppState> for PgPool {
@@ -151,11 +182,9 @@ async fn list_shifts(
     Query(query): Query<ShiftQuery>,
     Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, AppError> {
+    let _ = query.unit_id;
     Ok(Json(
-        state
-            .service
-            .list_shifts(query.unit_id.unwrap_or(auth.unit_id), query.date)
-            .await?,
+        state.service.list_shifts(auth.unit_id, query.date).await?,
     ))
 }
 
@@ -165,22 +194,22 @@ async fn list_handovers(
     Query(query): Query<UnitQuery>,
     Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, AppError> {
+    let _ = query.unit_id;
     Ok(Json(
-        state
-            .service
-            .list_handovers(query.unit_id.unwrap_or(auth.unit_id), shift_id)
-            .await?,
+        state.service.list_handovers(auth.unit_id, shift_id).await?,
     ))
 }
 
 async fn create_handover(
     State(state): State<AppState>,
     Path(shift_id): Path<Uuid>,
+    Extension(auth): Extension<AuthContext>,
     Json(input): Json<CreateHandover>,
 ) -> Result<impl IntoResponse, AppError> {
+    let _ = (&input.unit_id, &input.author_id);
     let result = state
         .service
-        .create_handover(input.unit_id, shift_id, input.author_id, input.content)
+        .create_handover(auth.unit_id, shift_id, Some(auth.user_id()), input.content)
         .await?;
     Ok((StatusCode::CREATED, Json(result)))
 }
@@ -191,10 +220,11 @@ async fn list_evolutions(
     Query(query): Query<UnitQuery>,
     Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, AppError> {
+    let _ = query.unit_id;
     Ok(Json(
         state
             .service
-            .list_evolutions(query.unit_id.unwrap_or(auth.unit_id), shift_id)
+            .list_evolutions(auth.unit_id, shift_id)
             .await?,
     ))
 }
@@ -202,15 +232,17 @@ async fn list_evolutions(
 async fn create_evolution(
     State(state): State<AppState>,
     Path(shift_id): Path<Uuid>,
+    Extension(auth): Extension<AuthContext>,
     Json(input): Json<CreateEvolution>,
 ) -> Result<impl IntoResponse, AppError> {
+    let _ = (&input.unit_id, &input.author_id);
     let result = state
         .service
         .create_evolution(
-            input.unit_id,
+            auth.unit_id,
             shift_id,
             input.resident_id,
-            input.author_id,
+            Some(auth.user_id()),
             input.content,
         )
         .await?;
@@ -232,5 +264,30 @@ impl IntoResponse for AppError {
             }
         };
         (status, Json(json!({ "error": message }))).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{header, HeaderMap};
+
+    use super::apply_security_headers;
+
+    #[test]
+    fn security_headers_protect_api_and_health_responses() {
+        let mut api_headers = HeaderMap::new();
+        apply_security_headers(&mut api_headers, true);
+        assert_eq!(api_headers.get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+        assert_eq!(api_headers.get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
+        assert_eq!(api_headers.get(header::REFERRER_POLICY).unwrap(), "no-referrer");
+        assert_eq!(
+            api_headers.get(header::CONTENT_SECURITY_POLICY).unwrap(),
+            "default-src 'none'; frame-ancestors 'none'"
+        );
+        assert_eq!(api_headers.get(header::CACHE_CONTROL).unwrap(), "no-store");
+
+        let mut health_headers = HeaderMap::new();
+        apply_security_headers(&mut health_headers, false);
+        assert!(health_headers.get(header::CACHE_CONTROL).is_none());
     }
 }

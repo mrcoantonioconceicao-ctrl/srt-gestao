@@ -21,11 +21,13 @@ pub struct CriticalPendencyQuery {
 
 #[derive(Deserialize)]
 pub struct PasPlanWrite {
-    pub unit_id: Uuid,
+    #[serde(default)]
+    pub unit_id: Option<Uuid>,
     pub resident_id: Uuid,
     pub plan_type: PasPlanType,
     pub due_date: NaiveDate,
     pub summary: Option<String>,
+    #[serde(default)]
     pub responsible_name: String,
     pub recorded_by: Option<Uuid>,
 }
@@ -45,7 +47,8 @@ impl From<PasPlanWrite> for CreatePasInput {
 
 #[derive(Deserialize)]
 pub struct CompletePasWrite {
-    pub unit_id: Uuid,
+    #[serde(default)]
+    pub unit_id: Option<Uuid>,
     pub summary: Option<String>,
     pub recorded_by: Option<Uuid>,
 }
@@ -61,7 +64,8 @@ impl From<CompletePasWrite> for CompletePasInput {
 
 #[derive(Deserialize)]
 pub struct TechnicalAttendanceWrite {
-    pub unit_id: Uuid,
+    #[serde(default)]
+    pub unit_id: Option<Uuid>,
     pub resident_id: Uuid,
     pub attended_at: DateTime<Utc>,
     pub professional_role: String,
@@ -89,14 +93,16 @@ pub struct ShiftQuery {
 
 #[derive(Deserialize)]
 pub struct CreateHandover {
-    pub unit_id: Uuid,
+    #[serde(default)]
+    pub unit_id: Option<Uuid>,
     pub author_id: Option<Uuid>,
     pub content: String,
 }
 
 #[derive(Deserialize)]
 pub struct CreateEvolution {
-    pub unit_id: Uuid,
+    #[serde(default)]
+    pub unit_id: Option<Uuid>,
     pub resident_id: Uuid,
     pub author_id: Option<Uuid>,
     pub content: String,
@@ -104,7 +110,8 @@ pub struct CreateEvolution {
 
 #[derive(Deserialize)]
 pub struct PrescriptionWrite {
-    pub unit_id: Uuid,
+    #[serde(default)]
+    pub unit_id: Option<Uuid>,
     pub resident_id: Uuid,
     pub medication_name: String,
     pub dosage: String,
@@ -136,7 +143,8 @@ impl PrescriptionWrite {
 
 #[derive(Deserialize)]
 pub struct RegisterAdministration {
-    pub unit_id: Uuid,
+    #[serde(default)]
+    pub unit_id: Option<Uuid>,
     pub scheduled_at: DateTime<Utc>,
     pub administered_at: Option<DateTime<Utc>>,
     pub status: AdministrationStatus,

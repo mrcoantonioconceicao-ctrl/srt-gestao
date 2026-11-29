@@ -58,7 +58,7 @@ export default function LoginPage({ onLogin }: Props) {
       cuidador: "cuidador@srt.local",
     };
     setEmail(emails[account]);
-    setPassword("SenhaForte123!");
+    setPassword(import.meta.env.VITE_DEV_DEMO_PASSWORD ?? "");
   }
 
   return (

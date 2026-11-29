@@ -50,6 +50,7 @@ pub async fn authenticate(
         .filter(|value| !value.is_empty())
         .ok_or(AuthError::InvalidToken)?;
     let context = state.auth_service.decode_token(token)?;
+    let context = state.auth_service.verify_active_session(context).await?;
 
     if request.uri().path() == "/api/users"
         && request.method() == axum::http::Method::GET
@@ -66,10 +67,7 @@ pub async fn authenticate(
         .headers()
         .get(axum::http::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            let media_type = value.split(';').next().unwrap_or("").trim();
-            media_type == "application/json" || media_type.ends_with("+json")
-        });
+        .is_some_and(is_json_content_type);
 
     let (parts, body) = request.into_parts();
     let bytes = to_bytes(body, MAX_AUTHENTICATED_BODY_BYTES)
@@ -118,6 +116,16 @@ pub async fn authenticate(
     let mut request = Request::from_parts(parts, Body::from(bytes));
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
+}
+
+fn is_json_content_type(value: &str) -> bool {
+    let media_type = value
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    media_type == "application/json" || media_type.ends_with("+json")
 }
 
 fn validate_query_unit(query: Option<&str>, authenticated_unit: Uuid) -> Result<(), AuthError> {
@@ -198,6 +206,10 @@ impl IntoResponse for AuthError {
             AuthError::CurrentPasswordMismatch => (StatusCode::BAD_REQUEST, "senha atual inválida"),
             AuthError::InvalidPassword(message) => (StatusCode::BAD_REQUEST, message),
             AuthError::InvalidUnit => (StatusCode::BAD_REQUEST, "unit_id inválido"),
+            AuthError::TooManyAttempts => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "muitas tentativas de login; tente novamente em instantes",
+            ),
             AuthError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload excede 1 MiB"),
             AuthError::InvalidConfiguration
             | AuthError::PasswordHash(_)
@@ -223,7 +235,7 @@ mod tests {
     };
     use uuid::Uuid;
 
-    use super::{can_list_users, require_write, write_resource, AuthError};
+    use super::{can_list_users, is_json_content_type, require_write, write_resource, AuthError};
     use crate::domain::auth::{validate_unit_scope, AuthContext, ProtectedWrite, Role};
 
     #[test]
@@ -269,5 +281,22 @@ mod tests {
         assert!(can_list_users(Role::Coordinator));
         assert!(!can_list_users(Role::TechnicalStaff));
         assert!(!can_list_users(Role::Caregiver));
+    }
+
+    #[test]
+    fn json_content_type_detection_is_case_insensitive() {
+        assert!(is_json_content_type("application/json"));
+        assert!(is_json_content_type("Application/Json"));
+        assert!(is_json_content_type("APPLICATION/JSON; charset=utf-8"));
+        assert!(is_json_content_type("application/problem+JSON"));
+        assert!(!is_json_content_type("text/plain"));
+    }
+
+    #[test]
+    fn too_many_attempts_maps_to_429() {
+        assert_eq!(
+            AuthError::TooManyAttempts.into_response().status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
     }
 }

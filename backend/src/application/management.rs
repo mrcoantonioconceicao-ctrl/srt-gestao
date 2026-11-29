@@ -171,11 +171,12 @@ impl ManagementService {
     ) -> Result<UserRecord, ManagementError> {
         let name = validate_required(&name, 150, "nome deve ter entre 1 e 150 bytes")?;
         let email = email.trim().to_ascii_lowercase();
-        if email.len() > 254 || !email.contains('@') {
+        if !is_valid_email(&email) {
             return Err(ManagementError::InvalidInput("e-mail inválido"));
         }
         validate_password(&password)?;
-        let password_hash = super::auth::hash_password(&password)
+        let password_hash = super::auth::hash_password_async(password)
+            .await
             .map_err(|_| ManagementError::InvalidInput("não foi possível processar a senha"))?;
         self.repository
             .create_user(unit_id, actor_id, &name, &email, &password_hash, role)
@@ -294,11 +295,31 @@ pub fn validate_user_status_change(
     Ok(())
 }
 
+fn is_valid_email(email: &str) -> bool {
+    if email.is_empty()
+        || email.len() > 254
+        || email
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return false;
+    }
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !domain.is_empty()
+        && !domain.contains('@')
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+}
+
 fn csv_cell(value: &str) -> String {
     let value = if value
         .chars()
         .next()
-        .is_some_and(|character| matches!(character, '=' | '+' | '-' | '@' | '\t' | '\r'))
+        .is_some_and(|character| matches!(character, '=' | '+' | '-' | '@' | '\t' | '\r' | '\n'))
     {
         format!("'{value}")
     } else {
@@ -311,7 +332,9 @@ fn csv_cell(value: &str) -> String {
 mod tests {
     use uuid::Uuid;
 
-    use super::{csv_cell, validate_password, validate_user_status_change, ManagementError};
+    use super::{
+        csv_cell, is_valid_email, validate_password, validate_user_status_change, ManagementError,
+    };
 
     #[test]
     fn password_minimum_is_ten_characters() {
@@ -338,5 +361,15 @@ mod tests {
             "\"Nome, \"\"Teste\"\"\r\nOutro\""
         );
         assert_eq!(csv_cell("=1+1"), "\"'=1+1\"");
+        assert_eq!(csv_cell("\n=1+1"), "\"'\n=1+1\"");
+    }
+
+    #[test]
+    fn email_validation_rejects_malformed_addresses() {
+        assert!(is_valid_email("coord@srt.local"));
+        assert!(!is_valid_email("@"));
+        assert!(!is_valid_email("a b@srt.local"));
+        assert!(!is_valid_email("coord@localhost"));
+        assert!(!is_valid_email("coord@.local"));
     }
 }

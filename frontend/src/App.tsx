@@ -39,8 +39,14 @@ export default function App() {
     | "assistant"
   >("shifts");
 
+  const devAutoLoginEnabled =
+    import.meta.env.DEV &&
+    import.meta.env.VITE_DEV_AUTO_LOGIN === "true" &&
+    Boolean(import.meta.env.VITE_DEV_AUTO_LOGIN_EMAIL) &&
+    Boolean(import.meta.env.VITE_DEV_AUTO_LOGIN_PASSWORD);
+
   useEffect(() => {
-    if (session || import.meta.env.VITE_DEV_AUTO_LOGIN !== "true") return;
+    if (session || !devAutoLoginEnabled) return;
 
     let cancelled = false;
 
@@ -50,8 +56,8 @@ export default function App() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            email: "coord@srt.local",
-            password: "SenhaForte123!",
+            email: import.meta.env.VITE_DEV_AUTO_LOGIN_EMAIL,
+            password: import.meta.env.VITE_DEV_AUTO_LOGIN_PASSWORD,
           }),
         });
         if (cancelled) return;
@@ -79,7 +85,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [session, devAutoLoginEnabled]);
 
   useEffect(() => {
     const expireSession = () => {
@@ -95,8 +101,13 @@ export default function App() {
     setSession(value);
   }
 
+  function handleLogout() {
+    clearSession();
+    setSession(null);
+  }
+
   if (!session) {
-    if (import.meta.env.VITE_DEV_AUTO_LOGIN !== "true") {
+    if (!devAutoLoginEnabled) {
       return <LoginPage onLogin={handleLogin} />;
     }
 
@@ -128,6 +139,9 @@ export default function App() {
           <span>{roleLabel(session.user.role)}</span>
           <span>{session.user.unit_name}</span>
         </div>
+        <button className="button button-secondary" type="button" onClick={handleLogout}>
+          Sair
+        </button>
       </header>
       <nav className="module-navigation" aria-label="Módulos">
         <div className="module-navigation-inner">

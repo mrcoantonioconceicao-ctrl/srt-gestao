@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -7,7 +7,10 @@ use axum::{
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::{application::medications::MedicationError, domain::medications::PrescriptionStatus};
+use crate::{
+    application::medications::{AdministrationInput, MedicationError},
+    domain::{auth::AuthContext, medications::PrescriptionStatus},
+};
 
 use super::{
     dto::{ExternalMedicationMovementWrite, PrescriptionWrite, RegisterAdministration, UnitQuery},
@@ -17,23 +20,23 @@ use super::{
 pub async fn dashboard(
     State(state): State<AppState>,
     Query(query): Query<UnitQuery>,
-    axum::extract::Extension(auth): axum::extract::Extension<crate::domain::auth::AuthContext>,
+    Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, MedicationError> {
-    Ok(Json(
-        state
-            .medication_service
-            .dashboard(query.unit_id.unwrap_or(auth.unit_id))
-            .await?,
-    ))
+    let _ = query.unit_id;
+    Ok(Json(state.medication_service.dashboard(auth.unit_id).await?))
 }
 
 pub async fn create_prescription(
     State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
     Json(input): Json<PrescriptionWrite>,
 ) -> Result<impl IntoResponse, MedicationError> {
+    let _ = input.unit_id;
+    let mut prescription_input = input.into_input(PrescriptionStatus::Active);
+    prescription_input.recorded_by = Some(auth.user_id());
     let prescription = state
         .medication_service
-        .create_prescription(input.unit_id, input.into_input(PrescriptionStatus::Active))
+        .create_prescription(auth.unit_id, prescription_input)
         .await?;
     Ok((StatusCode::CREATED, Json(prescription)))
 }
@@ -41,14 +44,18 @@ pub async fn create_prescription(
 pub async fn update_prescription(
     State(state): State<AppState>,
     Path(prescription_id): Path<Uuid>,
+    Extension(auth): Extension<AuthContext>,
     Json(input): Json<PrescriptionWrite>,
 ) -> Result<impl IntoResponse, MedicationError> {
+    let _ = input.unit_id;
     let status = input.status.ok_or(MedicationError::InvalidInput(
         "status é obrigatório ao atualizar prescrição",
     ))?;
+    let mut prescription_input = input.into_input(status);
+    prescription_input.recorded_by = Some(auth.user_id());
     let prescription = state
         .medication_service
-        .update_prescription(input.unit_id, prescription_id, input.into_input(status))
+        .update_prescription(auth.unit_id, prescription_id, prescription_input)
         .await?;
     Ok(Json(prescription))
 }
@@ -56,11 +63,15 @@ pub async fn update_prescription(
 pub async fn register_administration(
     State(state): State<AppState>,
     Path(prescription_id): Path<Uuid>,
+    Extension(auth): Extension<AuthContext>,
     Json(input): Json<RegisterAdministration>,
 ) -> Result<impl IntoResponse, MedicationError> {
+    let _ = input.unit_id;
+    let mut administration_input: AdministrationInput = input.into();
+    administration_input.recorded_by = Some(auth.user_id());
     let result = state
         .medication_service
-        .register_administration(input.unit_id, prescription_id, input.into())
+        .register_administration(auth.unit_id, prescription_id, administration_input)
         .await?;
     Ok((StatusCode::CREATED, Json(result)))
 }
