@@ -8,4 +8,4 @@ mod medications;
 mod resident_chart;
 mod routes;
 
-pub use routes::router;
+pub(crate) use routes::{AppState, router};

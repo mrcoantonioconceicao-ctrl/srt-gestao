@@ -235,3 +235,40 @@ h2 { margin: 0; color: #2c3d34; font-size: 17px; letter-spacing: -.025em; }
   .management-grid > .card { margin: 0 0 14px; box-shadow: none; break-inside: avoid; }
   .management-list-row { grid-template-columns: 1fr auto; }
 }
+
+.medication-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 14px; margin: 0 0 16px; }
+.scan-modal-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(25, 39, 31, .56); }
+.scan-modal { width: min(900px, 100%); max-height: min(94vh, 1000px); overflow: auto; padding: 22px; border: 1px solid #e2e9e3; border-radius: 16px; background: #fbfcfa; box-shadow: 0 20px 70px rgba(18, 35, 24, .24); }
+.scan-modal-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding-bottom: 15px; border-bottom: 1px solid #e7ece7; }
+.scan-modal-heading .eyebrow { margin-bottom: 5px; }
+.scan-close-button { width: 34px; height: 34px; border: 1px solid #e3e9e3; border-radius: 9px; color: #64736a; background: #fff; cursor: pointer; font-size: 22px; line-height: 1; }
+.scan-image-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 0; }
+.scan-file-label { position: relative; overflow: hidden; cursor: pointer; }
+.scan-file-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.scan-preview { display: flex; align-items: center; gap: 9px; color: #748178; font-size: 10px; }
+.scan-preview img { width: 52px; height: 52px; border: 1px solid #e2e9e3; border-radius: 7px; object-fit: cover; }
+.barcode-scan-section { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 14px; border-bottom: 1px solid #e7ece7; }
+.barcode-reader { display: none; flex: 1 0 100%; max-width: 430px; overflow: hidden; border-radius: 9px; background: #eef2ee; }
+.barcode-reader.active { display: block; }
+.barcode-reader video { width: 100% !important; height: auto !important; }
+.scan-form { display: grid; gap: 15px; padding-top: 15px; }
+.scan-fields-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.scan-notes-field { grid-column: 1 / -1; }
+.high-alert-toggle, .human-confirmation { display: flex; align-items: flex-start; gap: 10px; color: #52635a; font-size: 12px; line-height: 1.5; }
+.high-alert-toggle { padding: 12px; border: 1px solid #e2e9e3; border-radius: 9px; background: #fff; }
+.high-alert-toggle.is-high-alert { border-color: #e6aaa0; color: #963f36; background: #fff1ef; }
+.high-alert-toggle input, .human-confirmation input { margin-top: 2px; accent-color: #397c5e; }
+.high-alert-toggle.is-high-alert input { accent-color: #b94b40; }
+.high-alert-toggle span { display: grid; gap: 3px; }
+.high-alert-toggle small { color: #a44a40; }
+.human-confirmation { padding: 11px 12px; border: 1px solid #dfe8df; border-radius: 9px; background: #f3f8f3; }
+.scan-form-footer { display: flex; justify-content: flex-end; gap: 9px; padding-top: 3px; }
+
+@media (max-width: 640px) {
+  .medication-toolbar { grid-template-columns: 1fr; }
+  .scan-modal-backdrop { padding: 8px; }
+  .scan-modal { max-height: 96vh; padding: 15px; }
+  .scan-fields-grid { grid-template-columns: 1fr; }
+  .scan-notes-field { grid-column: auto; }
+  .scan-form-footer { position: sticky; bottom: -15px; padding: 10px 0 0; background: #fbfcfa; }
+}

@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, request, type RequestMetrics } from "../../api/client";
+import MedicationScanModal from "./MedicationScanModal";
 import type {
   AdministrationResult,
   AdministrationStatus,
@@ -25,6 +26,14 @@ function localToday(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
     now.getDate(),
+  ).padStart(2, "0")}`;
+}
+
+function dateAfterDays(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate(),
   ).padStart(2, "0")}`;
 }
 
@@ -62,6 +71,12 @@ export default function MedicationsPage({ unitId }: Props) {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [savingId, setSavingId] = useState("");
+  const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+
+  const updateMetrics = useCallback((value: RequestMetrics) => {
+    setMetrics(value);
+  }, []);
 
   useEffect(() => {
     if (!unitId.trim()) {
@@ -159,7 +174,16 @@ export default function MedicationsPage({ unitId }: Props) {
     }
   }
 
-  const grouped = prescriptions.reduce<Map<string, MedicationPrescription[]>>(
+  const search = searchTerm.trim().toLocaleLowerCase("pt-BR");
+  const filteredPrescriptions = prescriptions.filter((prescription) =>
+    [
+      prescription.resident_name,
+      prescription.medication_name,
+      prescription.active_ingredient ?? "",
+      prescription.barcode ?? "",
+    ].some((value) => value.toLocaleLowerCase("pt-BR").includes(search)),
+  );
+  const grouped = filteredPrescriptions.reduce<Map<string, MedicationPrescription[]>>(
     (groups, prescription) => {
       const residentPrescriptions = groups.get(prescription.resident_id) ?? [];
       residentPrescriptions.push(prescription);
@@ -207,6 +231,29 @@ export default function MedicationsPage({ unitId }: Props) {
         <div className="notice">
           Nenhuma prescrição cadastrada para esta unidade.
         </div>
+      )}
+
+      <div className="medication-toolbar">
+        <label className="field">
+          Busca rápida por morador, medicamento ou código de barras
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            placeholder="Digite ou leia o código"
+          />
+        </label>
+        <button
+          className="button button-primary"
+          type="button"
+          disabled={!unitId.trim()}
+          onClick={() => setScanModalOpen(true)}
+        >
+          Cadastrar por foto
+        </button>
+      </div>
+      {search && filteredPrescriptions.length === 0 && (
+        <div className="notice">Nenhuma medicação corresponde a “{searchTerm}”.</div>
       )}
 
       <section className="medication-list" aria-label="Prescrições por morador">
@@ -290,6 +337,46 @@ export default function MedicationsPage({ unitId }: Props) {
           </section>
         ))}
       </section>
+
+      {scanModalOpen && (
+        <MedicationScanModal
+          onClose={() => setScanModalOpen(false)}
+          onBarcodeDetected={setSearchTerm}
+          onMetrics={updateMetrics}
+          onSaved={(prescription, requestMetrics) => {
+            setPrescriptions((current) => [prescription, ...current]);
+            const active = prescription.status === "active";
+            const today = localToday();
+            const expiresWithinTenDays =
+              prescription.expires_at >= today &&
+              prescription.expires_at <= dateAfterDays(10);
+            setSummary((current) => ({
+              ...current,
+              ativas: current.ativas + Number(active),
+              a_vencer_10_dias:
+                current.a_vencer_10_dias +
+                Number(active && prescription.alert_expiration && expiresWithinTenDays),
+              vencidas:
+                current.vencidas +
+                Number(active && prescription.expires_at < today),
+              estoque_baixo:
+                current.estoque_baixo +
+                Number(
+                  active &&
+                    prescription.stock_quantity > 0 &&
+                    prescription.stock_quantity <= prescription.low_stock_threshold,
+                ),
+              estoque_zerado:
+                current.estoque_zerado +
+                Number(active && prescription.stock_quantity === 0),
+            }));
+            setMetrics(requestMetrics);
+            setNotice("Prescrição cadastrada após conferência humana.");
+            setError("");
+            setScanModalOpen(false);
+          }}
+        />
+      )}
 
       <footer className="metrics-bar" aria-live="polite">
         <span className="metrics-dot" />

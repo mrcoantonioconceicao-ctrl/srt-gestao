@@ -7,13 +7,14 @@ use uuid::Uuid;
 
 use crate::{
     application::medications::{
-        stock_movement_result, AdministrationInput, MedicationError, MedicationRepository,
-        PrescriptionInput,
+        AdministrationInput, MedicationError, MedicationRepository, PrescriptionInput,
+        stock_movement_result,
     },
     domain::medications::{
-        expiry_state, is_low_stock, stock_after_administration, AdministrationStatus, ExpiryState,
-        ExternalMedicationMovement, MedicationAdministration, MedicationAdministrationResult,
-        MedicationDashboard, MedicationPrescription, MedicationSyncResult, PrescriptionStatus,
+        AdministrationStatus, ExpiryState, ExternalMedicationMovement, MedicationAdministration,
+        MedicationAdministrationResult, MedicationDashboard, MedicationPrescription,
+        MedicationSyncResult, PrescriptionStatus, StockMovementOperation, expiry_state,
+        is_low_stock, stock_after_administration,
     },
 };
 
@@ -61,7 +62,9 @@ impl MedicationRepository for PgMedicationRepository {
         let value = sqlx::query_scalar::<_, Value>(
             "WITH unit_prescriptions AS MATERIALIZED (
                  SELECT p.id, p.unit_id, p.resident_id, r.full_name AS resident_name,
-                        p.medication_name, p.dosage, p.posology, p.expires_at,
+                        p.medication_name, p.active_ingredient, p.dosage,
+                        p.pharmaceutical_form, p.posology, p.expires_at,
+                        p.batch_number, p.barcode, p.is_high_alert, p.nursing_notes,
                         p.stock_quantity, p.low_stock_threshold, p.alert_expiration,
                         p.status, p.created_at, p.updated_at
                  FROM prescriptions p
@@ -121,18 +124,26 @@ impl MedicationRepository for PgMedicationRepository {
 
         let id = sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO prescriptions (
-                 unit_id, resident_id, medication_name, dosage, posology, expires_at,
-                 stock_quantity, low_stock_threshold, alert_expiration, status
+                 unit_id, resident_id, medication_name, active_ingredient, dosage,
+                 pharmaceutical_form, posology, expires_at, batch_number, barcode,
+                 is_high_alert, nursing_notes, stock_quantity, low_stock_threshold,
+                 alert_expiration, status
              )
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
              RETURNING id",
         )
         .bind(unit_id)
         .bind(input.resident_id)
         .bind(&input.medication_name)
+        .bind(&input.active_ingredient)
         .bind(&input.dosage)
+        .bind(&input.pharmaceutical_form)
         .bind(&input.posology)
         .bind(input.expires_at)
+        .bind(&input.batch_number)
+        .bind(&input.barcode)
+        .bind(input.is_high_alert)
+        .bind(&input.nursing_notes)
         .bind(input.stock_quantity)
         .bind(input.low_stock_threshold)
         .bind(input.alert_expiration)
@@ -181,18 +192,27 @@ impl MedicationRepository for PgMedicationRepository {
 
         sqlx::query(
             "UPDATE prescriptions
-             SET resident_id = $3, medication_name = $4, dosage = $5, posology = $6,
-                 expires_at = $7, stock_quantity = $8, low_stock_threshold = $9,
-                 alert_expiration = $10, status = $11, updated_at = now()
+             SET resident_id = $3, medication_name = $4, active_ingredient = $5,
+                 dosage = $6, pharmaceutical_form = $7, posology = $8,
+                 expires_at = $9, batch_number = $10, barcode = $11,
+                 is_high_alert = $12, nursing_notes = $13,
+                 stock_quantity = $14, low_stock_threshold = $15,
+                 alert_expiration = $16, status = $17, updated_at = now()
              WHERE id = $1 AND unit_id = $2",
         )
         .bind(prescription_id)
         .bind(unit_id)
         .bind(input.resident_id)
         .bind(&input.medication_name)
+        .bind(&input.active_ingredient)
         .bind(&input.dosage)
+        .bind(&input.pharmaceutical_form)
         .bind(&input.posology)
         .bind(input.expires_at)
+        .bind(&input.batch_number)
+        .bind(&input.barcode)
+        .bind(input.is_high_alert)
+        .bind(&input.nursing_notes)
         .bind(input.stock_quantity)
         .bind(input.low_stock_threshold)
         .bind(input.alert_expiration)
@@ -346,10 +366,21 @@ impl MedicationRepository for PgMedicationRepository {
         .fetch_optional(&mut *tx)
         .await?
         {
-            if existing.prescription_id != movement.prescription_id
-                || existing.operation != movement.operation.as_str()
-                || existing.quantity != movement.quantity
-            {
+            let existing_movement = ExternalMedicationMovement {
+                external_event_id: movement.external_event_id.clone(),
+                prescription_id: existing.prescription_id,
+                operation: match existing.operation.as_str() {
+                    "in" => StockMovementOperation::In,
+                    "out" => StockMovementOperation::Out,
+                    _ => {
+                        return Err(MedicationError::Database(sqlx::Error::Protocol(
+                            "invalid operation in medication sync event".to_owned(),
+                        )));
+                    }
+                },
+                quantity: existing.quantity,
+            };
+            if !movement.matches_request(&existing_movement) {
                 return Err(MedicationError::ExternalEventConflict);
             }
             tx.commit().await?;

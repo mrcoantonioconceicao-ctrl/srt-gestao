@@ -1,22 +1,23 @@
 use std::sync::Arc;
 
 use axum::{
+    Json, Router,
     body::Body,
     extract::{DefaultBodyLimit, Extension, FromRef, Path, Query, State},
-    http::{header, HeaderValue, Request, StatusCode},
+    http::{HeaderValue, Request, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, patch, post},
-    Json, Router,
 };
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::application::{
-    assistant::AssistantService, auth::AuthService, compliance::ComplianceService,
-    management::ManagementService, medications::MedicationService,
-    resident_chart::ResidentChartService, AppError, ShiftService,
+    AppError, ShiftService, assistant::AssistantService, auth::AuthService,
+    compliance::ComplianceService, management::ManagementService,
+    medication_scan::MedicationLabelScanService, medications::MedicationService,
+    resident_chart::ResidentChartService,
 };
 use crate::domain::auth::AuthContext;
 
@@ -27,37 +28,19 @@ use super::{
 };
 
 #[derive(Clone)]
-pub(super) struct AppState {
-    pub(super) service: Arc<ShiftService>,
-    pub(super) medication_service: Arc<MedicationService>,
-    pub(super) compliance_service: Arc<ComplianceService>,
-    pub(super) auth_service: Arc<AuthService>,
-    pub(super) management_service: Arc<ManagementService>,
-    pub(super) resident_chart_service: Arc<ResidentChartService>,
-    pub(super) assistant_service: Arc<AssistantService>,
-    pub(super) pool: PgPool,
+pub(crate) struct AppState {
+    pub(crate) service: Arc<ShiftService>,
+    pub(crate) medication_service: Arc<MedicationService>,
+    pub(crate) compliance_service: Arc<ComplianceService>,
+    pub(crate) auth_service: Arc<AuthService>,
+    pub(crate) management_service: Arc<ManagementService>,
+    pub(crate) resident_chart_service: Arc<ResidentChartService>,
+    pub(crate) assistant_service: Arc<AssistantService>,
+    pub(crate) medication_label_scan_service: Option<Arc<MedicationLabelScanService>>,
+    pub(crate) pool: PgPool,
 }
 
-pub fn router(
-    service: Arc<ShiftService>,
-    medication_service: Arc<MedicationService>,
-    compliance_service: Arc<ComplianceService>,
-    auth_service: Arc<AuthService>,
-    management_service: Arc<ManagementService>,
-    resident_chart_service: Arc<ResidentChartService>,
-    assistant_service: Arc<AssistantService>,
-    pool: PgPool,
-) -> Router {
-    let state = AppState {
-        service,
-        medication_service,
-        compliance_service,
-        auth_service,
-        management_service,
-        resident_chart_service,
-        assistant_service,
-        pool,
-    };
+pub(crate) fn router(state: AppState) -> Router {
     let public_routes = Router::<AppState>::new()
         .route("/health", get(health::health))
         .route("/api/auth/login", axum::routing::post(super::auth::login))
@@ -102,6 +85,10 @@ pub fn router(
             get(list_evolutions).post(create_evolution),
         )
         .route("/api/medications", get(medication_routes::dashboard))
+        .route(
+            "/api/medications/scan-label",
+            post(medication_routes::scan_label).layer(DefaultBodyLimit::max(3 * 1024 * 1024)),
+        )
         .route(
             "/api/compliance/dashboard",
             get(compliance_routes::dashboard),
@@ -269,7 +256,7 @@ impl IntoResponse for AppError {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::{header, HeaderMap};
+    use axum::http::{HeaderMap, header};
 
     use super::apply_security_headers;
 
@@ -277,9 +264,15 @@ mod tests {
     fn security_headers_protect_api_and_health_responses() {
         let mut api_headers = HeaderMap::new();
         apply_security_headers(&mut api_headers, true);
-        assert_eq!(api_headers.get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+        assert_eq!(
+            api_headers.get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+            "nosniff"
+        );
         assert_eq!(api_headers.get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
-        assert_eq!(api_headers.get(header::REFERRER_POLICY).unwrap(), "no-referrer");
+        assert_eq!(
+            api_headers.get(header::REFERRER_POLICY).unwrap(),
+            "no-referrer"
+        );
         assert_eq!(
             api_headers.get(header::CONTENT_SECURITY_POLICY).unwrap(),
             "default-src 'none'; frame-ancestors 'none'"

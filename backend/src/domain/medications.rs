@@ -126,9 +126,21 @@ pub struct MedicationPrescription {
     pub resident_id: Uuid,
     pub resident_name: String,
     pub medication_name: String,
+    #[serde(default)]
+    pub active_ingredient: Option<String>,
     pub dosage: String,
+    #[serde(default)]
+    pub pharmaceutical_form: Option<String>,
     pub posology: String,
     pub expires_at: NaiveDate,
+    #[serde(default)]
+    pub batch_number: Option<String>,
+    #[serde(default)]
+    pub barcode: Option<String>,
+    #[serde(default)]
+    pub is_high_alert: bool,
+    #[serde(default)]
+    pub nursing_notes: Option<String>,
     pub stock_quantity: i32,
     pub low_stock_threshold: i32,
     pub alert_expiration: bool,
@@ -237,9 +249,9 @@ mod tests {
     use chrono::{Duration, NaiveDate};
 
     use super::{
-        expiry_state, is_low_stock, stock_after_administration, stock_after_movement,
         AdministrationStatus, ExpiryState, ExternalMedicationMovement, MovementValidationError,
-        StockError, StockMovementError, StockMovementOperation,
+        StockError, StockMovementError, StockMovementOperation, expiry_state, is_low_stock,
+        stock_after_administration, stock_after_movement,
     };
     use uuid::Uuid;
 
@@ -261,6 +273,24 @@ mod tests {
                 prescription_id,
                 StockMovementOperation::Out,
                 0
+            ),
+            Err(MovementValidationError::InvalidQuantity)
+        );
+        assert_eq!(
+            ExternalMedicationMovement::new(
+                "x".repeat(201),
+                prescription_id,
+                StockMovementOperation::In,
+                1
+            ),
+            Err(MovementValidationError::EventIdTooLong)
+        );
+        assert_eq!(
+            ExternalMedicationMovement::new(
+                "event-1".to_owned(),
+                prescription_id,
+                StockMovementOperation::Out,
+                -1
             ),
             Err(MovementValidationError::InvalidQuantity)
         );

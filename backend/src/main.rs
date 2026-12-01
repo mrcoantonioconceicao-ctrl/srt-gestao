@@ -11,6 +11,7 @@ use infrastructure::assistant::PgAssistantRepository;
 use infrastructure::auth::PgAuthRepository;
 use infrastructure::compliance::PgComplianceRepository;
 use infrastructure::management::PgManagementRepository;
+use infrastructure::medication_label_scan::GeminiLabelScanner;
 use infrastructure::medications::PgMedicationRepository;
 use infrastructure::postgres::PgShiftRepository;
 use infrastructure::resident_chart::PgResidentChartRepository;
@@ -65,12 +66,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let assistant_service = Arc::new(application::assistant::AssistantService::new(
         assistant_repository,
     ));
+    let medication_label_scan_service = config
+        .gemini_api_key
+        .map(|api_key| {
+            let scanner = Arc::new(GeminiLabelScanner::new(api_key)?);
+            Ok::<_, reqwest::Error>(Arc::new(
+                application::medication_scan::MedicationLabelScanService::new(scanner),
+            ))
+        })
+        .transpose()?;
     let origins = config
         .frontend_origins
         .iter()
         .map(|origin| origin.parse::<axum::http::HeaderValue>())
         .collect::<Result<Vec<_>, _>>()?;
-    let app = presentation::router(
+    let app = presentation::router(presentation::AppState {
         service,
         medication_service,
         compliance_service,
@@ -78,8 +88,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         management_service,
         resident_chart_service,
         assistant_service,
+        medication_label_scan_service,
         pool,
-    )
+    })
     .layer(
         CorsLayer::new()
             .allow_origin(origins)

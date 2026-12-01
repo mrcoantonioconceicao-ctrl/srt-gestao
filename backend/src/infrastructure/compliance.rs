@@ -207,7 +207,7 @@ impl ComplianceRepository for PgComplianceRepository {
             if let Some(due_date) = candidate
                 .due_date
                 .filter(|due_date| is_pas_due_soon(*due_date, as_of))
-                .filter(|_| kind.map_or(true, |filter| filter == CriticalPendencyKind::PasDueSoon))
+                .filter(|_| kind.is_none_or(|filter| filter == CriticalPendencyKind::PasDueSoon))
             {
                 items.push(CriticalPendency {
                     resident_id: candidate.resident_id,
@@ -216,7 +216,7 @@ impl ComplianceRepository for PgComplianceRepository {
                     due_date: Some(due_date),
                     days_until_due: Some(due_date.signed_duration_since(as_of).num_days() as i32),
                     admitted_at: candidate.admitted_at,
-                    last_attended_at: candidate.last_attended_at.clone(),
+                    last_attended_at: candidate.last_attended_at,
                     days_without_attendance: None,
                 });
             }
@@ -230,9 +230,7 @@ impl ComplianceRepository for PgComplianceRepository {
                 as_of,
             );
             if days_without_attendance.is_some_and(is_no_attendance_30d)
-                && kind.map_or(true, |filter| {
-                    filter == CriticalPendencyKind::NoAttendance30d
-                })
+                && kind.is_none_or(|filter| filter == CriticalPendencyKind::NoAttendance30d)
             {
                 items.push(CriticalPendency {
                     resident_id: candidate.resident_id,

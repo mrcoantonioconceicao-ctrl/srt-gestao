@@ -6,6 +6,7 @@ pub struct Config {
     pub frontend_origins: Vec<String>,
     pub jwt_secret: String,
     pub jwt_ttl_seconds: u64,
+    pub gemini_api_key: Option<String>,
 }
 
 impl Config {
@@ -23,6 +24,10 @@ impl Config {
         let jwt_ttl_seconds = env::var("JWT_TTL_SECONDS")
             .unwrap_or_else(|_| "3600".to_owned())
             .parse()?;
+        let gemini_api_key = env::var("GEMINI_API_KEY")
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
 
         Ok(Self {
             database_url,
@@ -30,6 +35,7 @@ impl Config {
             frontend_origins,
             jwt_secret,
             jwt_ttl_seconds,
+            gemini_api_key,
         })
     }
 }

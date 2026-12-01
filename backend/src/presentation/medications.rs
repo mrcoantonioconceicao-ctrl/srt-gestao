@@ -1,14 +1,17 @@
 use axum::{
+    Json,
     extract::{Extension, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    Json,
 };
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
-    application::medications::{AdministrationInput, MedicationError},
+    application::{
+        medication_scan::MedicationLabelScanError,
+        medications::{AdministrationInput, MedicationError},
+    },
     domain::{auth::AuthContext, medications::PrescriptionStatus},
 };
 
@@ -23,7 +26,9 @@ pub async fn dashboard(
     Extension(auth): Extension<AuthContext>,
 ) -> Result<impl IntoResponse, MedicationError> {
     let _ = query.unit_id;
-    Ok(Json(state.medication_service.dashboard(auth.unit_id).await?))
+    Ok(Json(
+        state.medication_service.dashboard(auth.unit_id).await?,
+    ))
 }
 
 pub async fn create_prescription(
@@ -100,6 +105,25 @@ pub async fn sync_external_movement(
     Ok((status, Json(result)))
 }
 
+#[derive(serde::Deserialize)]
+pub struct ScanLabelWrite {
+    image_base64: String,
+    mime_type: String,
+}
+
+pub async fn scan_label(
+    State(state): State<AppState>,
+    Json(input): Json<ScanLabelWrite>,
+) -> Result<impl IntoResponse, MedicationLabelScanError> {
+    let service = state
+        .medication_label_scan_service
+        .as_ref()
+        .ok_or(MedicationLabelScanError::NotConfigured)?;
+    Ok(Json(
+        service.scan(&input.image_base64, &input.mime_type).await?,
+    ))
+}
+
 impl IntoResponse for MedicationError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
@@ -131,6 +155,27 @@ impl IntoResponse for MedicationError {
                     "erro interno ao processar medicação",
                 )
             }
+        };
+        (status, Json(json!({ "error": message }))).into_response()
+    }
+}
+
+impl IntoResponse for MedicationLabelScanError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            MedicationLabelScanError::InvalidInput(message) => (StatusCode::BAD_REQUEST, message),
+            MedicationLabelScanError::NotConfigured => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "leitura por imagem não está configurada",
+            ),
+            MedicationLabelScanError::ProviderUnavailable => (
+                StatusCode::BAD_GATEWAY,
+                "serviço de leitura temporariamente indisponível",
+            ),
+            MedicationLabelScanError::InvalidResponse => (
+                StatusCode::BAD_GATEWAY,
+                "não foi possível interpretar a resposta de leitura",
+            ),
         };
         (status, Json(json!({ "error": message }))).into_response()
     }

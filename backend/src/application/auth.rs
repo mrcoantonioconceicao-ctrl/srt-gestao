@@ -129,7 +129,8 @@ impl LoginRateLimiter {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if !failures.contains_key(key) && failures.len() >= MAX_TRACKED_LOGIN_KEYS {
             failures.retain(|_, timestamps| {
-                timestamps.retain(|timestamp| now.duration_since(*timestamp) < LOGIN_FAILURE_WINDOW);
+                timestamps
+                    .retain(|timestamp| now.duration_since(*timestamp) < LOGIN_FAILURE_WINDOW);
                 !timestamps.is_empty()
             });
             if failures.len() >= MAX_TRACKED_LOGIN_KEYS {
@@ -191,7 +192,7 @@ impl AuthService {
         secret: String,
         token_ttl_seconds: u64,
     ) -> Result<Self, AuthError> {
-        if secret.as_bytes().len() < 32 || token_ttl_seconds == 0 {
+        if secret.len() < 32 || token_ttl_seconds == 0 {
             return Err(AuthError::InvalidConfiguration);
         }
         let dummy_password_hash = Argon2::default()
@@ -366,7 +367,10 @@ impl AuthService {
         })
     }
 
-    pub async fn verify_active_session(&self, context: AuthContext) -> Result<AuthContext, AuthError> {
+    pub async fn verify_active_session(
+        &self,
+        context: AuthContext,
+    ) -> Result<AuthContext, AuthError> {
         let record = self
             .repository
             .find_user_by_id(context.sub, context.unit_id)

@@ -114,9 +114,21 @@ pub struct PrescriptionWrite {
     pub unit_id: Option<Uuid>,
     pub resident_id: Uuid,
     pub medication_name: String,
+    #[serde(default)]
+    pub active_ingredient: Option<String>,
     pub dosage: String,
+    #[serde(default)]
+    pub pharmaceutical_form: Option<String>,
     pub posology: String,
     pub expires_at: NaiveDate,
+    #[serde(default)]
+    pub batch_number: Option<String>,
+    #[serde(default)]
+    pub barcode: Option<String>,
+    #[serde(default)]
+    pub is_high_alert: bool,
+    #[serde(default)]
+    pub nursing_notes: Option<String>,
     pub stock_quantity: i32,
     pub low_stock_threshold: i32,
     pub alert_expiration: bool,
@@ -129,9 +141,15 @@ impl PrescriptionWrite {
         PrescriptionInput {
             resident_id: self.resident_id,
             medication_name: self.medication_name,
+            active_ingredient: self.active_ingredient,
             dosage: self.dosage,
+            pharmaceutical_form: self.pharmaceutical_form,
             posology: self.posology,
             expires_at: self.expires_at,
+            batch_number: self.batch_number,
+            barcode: self.barcode,
+            is_high_alert: self.is_high_alert,
+            nursing_notes: self.nursing_notes,
             stock_quantity: self.stock_quantity,
             low_stock_threshold: self.low_stock_threshold,
             alert_expiration: self.alert_expiration,

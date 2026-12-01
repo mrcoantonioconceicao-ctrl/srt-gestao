@@ -47,7 +47,8 @@ pub struct ResidentChart {
     pub events: Vec<ChartEvent>,
 }
 
-pub fn resident_belongs_to_unit(resident_unit_id: Uuid, authenticated_unit_id: Uuid) -> bool {
+#[cfg(test)]
+fn resident_belongs_to_unit(resident_unit_id: Uuid, authenticated_unit_id: Uuid) -> bool {
     resident_unit_id == authenticated_unit_id
 }
 
@@ -58,7 +59,7 @@ pub fn sort_and_filter_events(
     if let Some(event_type) = event_type {
         events.retain(|event| event.event_type == event_type);
     }
-    events.sort_by(|left, right| right.occurred_at.cmp(&left.occurred_at));
+    events.sort_by_key(|event| std::cmp::Reverse(event.occurred_at));
     events
 }
 

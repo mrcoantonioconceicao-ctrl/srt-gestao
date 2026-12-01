@@ -43,9 +43,15 @@ impl From<sqlx::Error> for MedicationError {
 pub struct PrescriptionInput {
     pub resident_id: Uuid,
     pub medication_name: String,
+    pub active_ingredient: Option<String>,
     pub dosage: String,
+    pub pharmaceutical_form: Option<String>,
     pub posology: String,
     pub expires_at: NaiveDate,
+    pub batch_number: Option<String>,
+    pub barcode: Option<String>,
+    pub is_high_alert: bool,
+    pub nursing_notes: Option<String>,
     pub stock_quantity: i32,
     pub low_stock_threshold: i32,
     pub alert_expiration: bool,
@@ -197,14 +203,49 @@ pub fn stock_movement_result(
 
 fn validate_prescription(input: &mut PrescriptionInput) -> Result<(), MedicationError> {
     input.medication_name = normalized_required(&input.medication_name, 200, "medicamento")?;
+    input.active_ingredient =
+        normalized_optional(input.active_ingredient.take(), 200, "princípio ativo")?;
     input.dosage = normalized_required(&input.dosage, 100, "dosagem")?;
+    input.pharmaceutical_form =
+        normalized_optional(input.pharmaceutical_form.take(), 100, "forma farmacêutica")?;
     input.posology = normalized_required(&input.posology, 1_000, "posologia")?;
+    input.batch_number = normalized_optional(input.batch_number.take(), 100, "lote")?;
+    input.barcode = normalized_optional(input.barcode.take(), 100, "código de barras")?;
+    input.nursing_notes = normalized_optional(
+        input.nursing_notes.take(),
+        2_000,
+        "observações de enfermagem",
+    )?;
     if input.stock_quantity < 0 || input.low_stock_threshold < 0 {
         return Err(MedicationError::InvalidInput(
             "estoque e limite de estoque devem ser não negativos",
         ));
     }
     Ok(())
+}
+
+fn normalized_optional(
+    value: Option<String>,
+    max_bytes: usize,
+    field: &'static str,
+) -> Result<Option<String>, MedicationError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.len() > max_bytes {
+        return Err(MedicationError::InvalidInput(match field {
+            "princípio ativo" => "princípio ativo excede 200 bytes",
+            "forma farmacêutica" => "forma farmacêutica excede 100 bytes",
+            "lote" => "lote excede 100 bytes",
+            "código de barras" => "código de barras excede 100 bytes",
+            _ => "observações de enfermagem excedem 2000 bytes",
+        }));
+    }
+    Ok(Some(value.to_owned()))
 }
 
 fn normalized_required(

@@ -1,24 +1,25 @@
 use axum::{
-    body::{to_bytes, Body},
+    Json,
+    body::{Body, to_bytes},
     extract::State,
     http::{Request, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
-    Json,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
 
 use crate::{
     application::auth::{AuthError, LoginResponse},
-    domain::auth::{validate_unit_scope, AuthContext, ProtectedWrite, Role},
+    domain::auth::{AuthContext, ProtectedWrite, Role, validate_unit_scope},
 };
 
 use super::routes::AppState;
 
 const MAX_AUTHENTICATED_BODY_BYTES: usize = 1_048_576;
+const MAX_LABEL_SCAN_BODY_BYTES: usize = 3 * 1_048_576;
 
 #[derive(Debug, Deserialize)]
 pub struct LoginRequest {
@@ -69,8 +70,13 @@ pub async fn authenticate(
         .and_then(|value| value.to_str().ok())
         .is_some_and(is_json_content_type);
 
+    let max_body_bytes = if request.uri().path() == "/api/medications/scan-label" {
+        MAX_LABEL_SCAN_BODY_BYTES
+    } else {
+        MAX_AUTHENTICATED_BODY_BYTES
+    };
     let (parts, body) = request.into_parts();
-    let bytes = to_bytes(body, MAX_AUTHENTICATED_BODY_BYTES)
+    let bytes = to_bytes(body, max_body_bytes)
         .await
         .map_err(|_| AuthError::PayloadTooLarge)?;
     let bytes = if is_json && !bytes.is_empty() {
@@ -178,6 +184,9 @@ fn write_resource(request: &Request<Body>) -> Option<ProtectedWrite> {
         (&axum::http::Method::POST, "/api/integrations/medications/sync") => {
             Some(ProtectedWrite::Prescription)
         }
+        (&axum::http::Method::POST, "/api/medications/scan-label") => {
+            Some(ProtectedWrite::Prescription)
+        }
         (&axum::http::Method::PUT, path) if path.starts_with("/api/medications/prescriptions/") => {
             Some(ProtectedWrite::Prescription)
         }
@@ -210,7 +219,10 @@ impl IntoResponse for AuthError {
                 StatusCode::TOO_MANY_REQUESTS,
                 "muitas tentativas de login; tente novamente em instantes",
             ),
-            AuthError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "payload excede 1 MiB"),
+            AuthError::PayloadTooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload excede o limite permitido",
+            ),
             AuthError::InvalidConfiguration
             | AuthError::PasswordHash(_)
             | AuthError::Database(_)
@@ -235,8 +247,8 @@ mod tests {
     };
     use uuid::Uuid;
 
-    use super::{can_list_users, is_json_content_type, require_write, write_resource, AuthError};
-    use crate::domain::auth::{validate_unit_scope, AuthContext, ProtectedWrite, Role};
+    use super::{AuthError, can_list_users, is_json_content_type, require_write, write_resource};
+    use crate::domain::auth::{AuthContext, ProtectedWrite, Role, validate_unit_scope};
 
     #[test]
     fn cross_unit_requests_map_to_forbidden() {
@@ -270,6 +282,20 @@ mod tests {
             .body(Body::empty())
             .expect("valid request");
         let resource = write_resource(&request).expect("sync route is protected");
+
+        assert_eq!(resource, ProtectedWrite::Prescription);
+        assert!(!Role::Caregiver.can_write(resource));
+        assert!(Role::TechnicalStaff.can_write(resource));
+    }
+
+    #[test]
+    fn medication_label_scan_uses_prescription_rbac() {
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/medications/scan-label")
+            .body(Body::empty())
+            .expect("valid request");
+        let resource = write_resource(&request).expect("scan route is protected");
 
         assert_eq!(resource, ProtectedWrite::Prescription);
         assert!(!Role::Caregiver.can_write(resource));

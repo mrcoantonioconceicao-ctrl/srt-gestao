@@ -124,7 +124,7 @@ pub fn build_draft(
     let missing_fields = template
         .fields()
         .iter()
-        .filter(|(key, _)| answers.get(*key).map_or(true, |value| value.is_empty()))
+        .filter(|(key, _)| answers.get(*key).is_none_or(|value| value.is_empty()))
         .map(|(key, _)| (*key).to_owned())
         .collect();
     let mut draft_text = template.title().to_owned();
