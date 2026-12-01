@@ -21,10 +21,12 @@ export class ApiError extends Error {
   }
 }
 
-const apiUrl = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8080").replace(
-  /\/$/,
-  "",
-);
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+const apiUrl = configuredApiUrl
+  ? configuredApiUrl.replace(/\/$/, "")
+  : import.meta.env.DEV
+    ? "http://127.0.0.1:8080"
+    : "";
 
 export async function request<T>(
   path: string,

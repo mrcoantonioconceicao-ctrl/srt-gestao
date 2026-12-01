@@ -47,6 +47,8 @@ na interface não substitui esses controles.
 8. **Assistente Guiado:** rascunhos determinísticos para evolução diária,
     revisão do PAS e relato de incidente. Respostas ausentes são indicadas, e os
     fatos vêm dos registros consultados, sem geração de dados clínicos.
+9. **Leitura de rótulos:** leitura assistida por Gemini, câmera/upload comprimido,
+    código de barras/QR e revisão humana obrigatória antes do cadastro.
 
 ## Execução local
 
@@ -67,8 +69,8 @@ CREATE ROLE srt_app LOGIN PASSWORD 'senha-local-da-aplicacao';
 CREATE DATABASE srt_gestao OWNER srt_migrator;
 ```
 
-Execute no PostgreSQL em `127.0.0.1:5433`. As migrations `001` a `009` devem
-ser aplicadas em ordem; os arquivos de seed incluem dados sintéticos locais:
+Execute no PostgreSQL em `127.0.0.1:5433`. Em desenvolvimento local, aplique as
+migrations `001` a `011` em ordem; os arquivos de seed incluem dados sintéticos:
 
 ```sh
 for migration in backend/migrations/*.sql; do
@@ -112,6 +114,9 @@ Configure localmente:
   `http://localhost:5173` e `http://127.0.0.1:5173`.
 - `BIND_ADDR`: endereço de escuta, por padrão `127.0.0.1:8080`.
 - `JWT_TTL_SECONDS`: validade do token, por padrão `3600`.
+- `GEMINI_API_KEY`: opcional para iniciar o servidor; obrigatória para usar
+  `POST /api/medications/scan-label`. Mantenha-a somente em configuração local
+  ignorada pelo Git ou em um secret manager. Não a imprima nem a compartilhe.
 
 Inicie o backend:
 
@@ -162,6 +167,9 @@ Unidade sintética: `11111111-1111-4111-8111-111111111111` (`SRT Unidade Modelo`
   `/api/shifts/{shift_id}`.
 - `GET /api/medications` e rotas de receitas/administrações em
   `/api/medications/prescriptions`.
+- `POST /api/medications/scan-label` — leitura autenticada de rótulo; aceita
+  JPEG/PNG/WebP até 2 MiB e retorna campos estruturados sem salvar a imagem ou
+  criar prescrição. A gravação exige revisão humana no fluxo de cadastro.
 - `POST /api/integrations/medications/sync` — sincroniza entrada (`in`) ou
   saída (`out`) por `prescription_id`; `external_event_id` é idempotente por
   unidade e exige perfil de coordenador ou equipe técnica.
@@ -183,6 +191,47 @@ Todas as rotas `/api/*`, exceto o login, exigem
 `Authorization: Bearer <token>`. O backend deriva unidade e autoria da sessão.
 O estoque é reduzido apenas quando uma dose é registrada como administrada;
 recusa ou pendência não reduz a quantidade.
+
+## Deploy containerizado
+
+O Compose é um scaffold de deploy, não uma certificação para uso público ou
+com dados reais de saúde. Requer Docker Engine e Docker Compose v2. O arquivo
+`.env` usado pelo Compose fica na raiz do repositório, é ignorado pelo Git e
+deve ser preenchido por um operador ou secret manager; não o versione. Configure:
+
+- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` para a inicialização do
+  container PostgreSQL. Use o usuário inicial para migrations/backup.
+- `DATABASE_URL` para o usuário de aplicação com privilégios mínimos, usando
+  `db:5432` como host/porta e senha percent-encoded na URL.
+- `JWT_SECRET` com pelo menos 32 bytes aleatórios e `FRONTEND_ORIGIN` com a
+  origem pública exata.
+- `GEMINI_API_KEY` opcional; deixe-a ausente se o OCR não for usado.
+- `HTTP_PORT` opcional (padrão `8080`) e `HTTP_BIND_ADDRESS` opcional
+  (padrão `127.0.0.1`). Deixe `VITE_API_URL` vazio para o frontend usar o proxy
+  same-origin do Nginx (`/api` → backend).
+
+Antes de iniciar, prepare o banco e aplique, uma única vez e em ordem, as
+migrations de schema `001`, `002`, `004`, `006`, `008`, `009`, `010` e `011`.
+Não aplique `003_seed_dev.sql`, `005_seed_pas.sql` nem `007_seed_auth.sql` em
+produção: contêm dados/contas de demonstração. A migration `006` também cria
+uma unidade de exemplo; revise/remova esse registro e provisione a unidade e
+o primeiro coordenador por um procedimento administrativo controlado antes de
+habilitar o acesso. O backend não aplica migrations automaticamente nem mantém
+um ledger de migrations.
+
+Com `.env` configurado e o banco provisionado:
+
+```sh
+docker compose -f docker-compose.prod.yml config --quiet
+docker compose -f docker-compose.prod.yml up --build -d
+```
+
+O frontend Nginx publica a porta `HTTP_PORT`, serve a SPA e encaminha `/api/`
+para o backend; o PostgreSQL não publica porta no host. Termine TLS em um
+reverse proxy confiável antes de expor o serviço à internet. Para gerar um
+backup custom-format com `pg_dump`, execute `./scripts/backup-db.sh`; o arquivo
+é criado em `backups/` com permissões restritas. Armazene backups cifrados fora
+do host e defina retenção/monitoramento operacional.
 
 Exemplo de corpo para `POST /api/assistant/draft`:
 
@@ -221,8 +270,9 @@ Execute na raiz do repositório:
 
 ```sh
 cargo fmt --manifest-path backend/Cargo.toml --all -- --check
+cargo clippy --manifest-path backend/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path backend/Cargo.toml
-cargo check --manifest-path backend/Cargo.toml
+(cd frontend && npx tsc --noEmit)
 npm --prefix frontend run build
 ```
 
