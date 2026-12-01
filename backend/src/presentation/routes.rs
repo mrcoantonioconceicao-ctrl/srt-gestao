@@ -75,7 +75,7 @@ pub(crate) fn router(state: AppState) -> Router {
             "/api/reports/operational.csv",
             get(super::management::operational_report),
         )
-        .route("/api/shifts", get(list_shifts))
+        .route("/api/shifts", get(list_shifts).post(create_shift))
         .route(
             "/api/shifts/{shift_id}/handovers",
             get(list_handovers).post(create_handover),
@@ -173,6 +173,28 @@ async fn list_shifts(
     Ok(Json(
         state.service.list_shifts(auth.unit_id, query.date).await?,
     ))
+}
+
+async fn create_shift(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthContext>,
+    Json(input): Json<super::dto::CreateShiftWrite>,
+) -> Result<impl IntoResponse, AppError> {
+    let (shift, created) = state
+        .service
+        .create_shift(
+            auth.unit_id,
+            auth.user_id(),
+            input.shift_date,
+            input.shift_type,
+        )
+        .await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(shift)))
 }
 
 async fn list_handovers(

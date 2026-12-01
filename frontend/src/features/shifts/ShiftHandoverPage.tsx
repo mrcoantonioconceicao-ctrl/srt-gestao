@@ -19,6 +19,7 @@ const shiftLabels: Record<Shift["shift_type"], string> = {
   afternoon: "Tarde",
   night: "Noite",
 };
+const shiftTypes: Shift["shift_type"][] = ["morning", "afternoon", "night"];
 
 function combineMetrics(metrics: RequestMetrics[]): RequestMetrics {
   return {
@@ -61,6 +62,8 @@ export default function ShiftHandoverPage({
   const [residents, setResidents] = useState<Resident[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [shiftId, setShiftId] = useState("");
+  const [shiftTypeToOpen, setShiftTypeToOpen] =
+    useState<Shift["shift_type"]>("morning");
   const [residentId, setResidentId] = useState("");
   const [handovers, setHandovers] = useState<Handover[]>([]);
   const [evolutions, setEvolutions] = useState<Evolution[]>([]);
@@ -70,6 +73,7 @@ export default function ShiftHandoverPage({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [openingShift, setOpeningShift] = useState(false);
 
   useEffect(() => {
     if (!unitId.trim() || !date) {
@@ -187,6 +191,35 @@ export default function ShiftHandoverPage({
     }
   }
 
+  async function openShift(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!date) return;
+    setOpeningShift(true);
+    setError("");
+    try {
+      const result = await request<Shift>("/api/shifts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shift_date: date,
+          shift_type: shiftTypeToOpen,
+        }),
+      });
+      setShifts((current) =>
+        [...current.filter((shift) => shift.id !== result.data.id), result.data].sort(
+          (left, right) => left.shift_type.localeCompare(right.shift_type),
+        ),
+      );
+      setShiftId(result.data.id);
+      setMetrics(result.metrics);
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setMetrics(errorMetrics(cause));
+    } finally {
+      setOpeningShift(false);
+    }
+  }
+
   async function submitEvolution(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!shiftId || !residentId) return;
@@ -242,6 +275,7 @@ export default function ShiftHandoverPage({
           <input
             type="date"
             value={date}
+            disabled={openingShift}
             onChange={(event) => onDateChange(event.target.value)}
           />
         </label>
@@ -268,10 +302,37 @@ export default function ShiftHandoverPage({
           Informe a unidade para carregar os turnos e residentes disponíveis.
         </div>
       )}
-      {unitId.trim() && !loading && shifts.length === 0 && !error && (
-        <div className="notice">
-          Nenhum turno encontrado para esta unidade e data. Cadastre o turno inicial
-          no banco para habilitar os registros.
+      {unitId.trim() && !loading && shifts.length === 0 && (
+        <div className="notice shift-open-notice">
+          <p>Nenhum turno encontrado para esta unidade e data.</p>
+          <form onSubmit={openShift}>
+            <label className="field">
+              <span>Turno para abrir</span>
+              <select
+                value={shiftTypeToOpen}
+                onChange={(event) => {
+                  const value = shiftTypes.find(
+                    (shiftType) => shiftType === event.target.value,
+                  );
+                  if (value) setShiftTypeToOpen(value);
+                }}
+                disabled={openingShift}
+              >
+                {shiftTypes.map((shiftType) => (
+                  <option key={shiftType} value={shiftType}>
+                    {shiftLabels[shiftType]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="button button-primary"
+              type="submit"
+              disabled={openingShift}
+            >
+              {openingShift ? "Abrindo turno..." : "Abrir turno para esta data"}
+            </button>
+          </form>
         </div>
       )}
 

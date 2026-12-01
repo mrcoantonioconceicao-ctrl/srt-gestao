@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::{
     application::ShiftRepository,
-    domain::{Evolution, Handover, Shift},
+    domain::{Evolution, Handover, Shift, ShiftType},
 };
 
 use super::audit::insert_audit;
@@ -36,6 +36,62 @@ impl ShiftRepository for PgShiftRepository {
         .bind(date)
         .fetch_all(&self.pool)
         .await
+    }
+
+    async fn create_shift(
+        &self,
+        unit_id: Uuid,
+        actor_id: Uuid,
+        date: chrono::NaiveDate,
+        shift_type: ShiftType,
+    ) -> Result<(Shift, bool), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let inserted = sqlx::query_as::<_, Shift>(
+            "INSERT INTO shifts (unit_id, shift_date, shift_type)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (unit_id, shift_date, shift_type) DO NOTHING
+             RETURNING id, unit_id, shift_date, shift_type",
+        )
+        .bind(unit_id)
+        .bind(date)
+        .bind(shift_type.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let (shift, created) = match inserted {
+            Some(shift) => (shift, true),
+            None => {
+                let shift = sqlx::query_as::<_, Shift>(
+                    "SELECT id, unit_id, shift_date, shift_type
+                     FROM shifts
+                     WHERE unit_id = $1 AND shift_date = $2 AND shift_type = $3",
+                )
+                .bind(unit_id)
+                .bind(date)
+                .bind(shift_type.as_str())
+                .fetch_one(&mut *tx)
+                .await?;
+                (shift, false)
+            }
+        };
+
+        if created {
+            insert_audit(
+                &mut tx,
+                unit_id,
+                Some(actor_id),
+                "shift",
+                shift.id,
+                "created",
+                serde_json::json!({
+                    "shift_date": date,
+                    "shift_type": shift_type.as_str(),
+                }),
+            )
+            .await?;
+        }
+
+        tx.commit().await?;
+        Ok((shift, created))
     }
 
     async fn list_handovers(

@@ -1,7 +1,25 @@
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ShiftType {
+    Morning,
+    Afternoon,
+    Night,
+}
+
+impl ShiftType {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Morning => "morning",
+            Self::Afternoon => "afternoon",
+            Self::Night => "night",
+        }
+    }
+}
 
 #[derive(Debug, Serialize, FromRow)]
 pub struct Shift {
@@ -38,3 +56,19 @@ pub mod compliance;
 pub mod medication_scan;
 pub mod medications;
 pub mod resident_chart;
+
+#[cfg(test)]
+mod shift_type_tests {
+    use super::ShiftType;
+
+    #[test]
+    fn shift_type_accepts_only_database_values() {
+        assert_eq!(
+            serde_json::from_str::<ShiftType>("\"morning\"")
+                .expect("morning should be a valid shift type")
+                .as_str(),
+            "morning"
+        );
+        assert!(serde_json::from_str::<ShiftType>("\"day\"").is_err());
+    }
+}

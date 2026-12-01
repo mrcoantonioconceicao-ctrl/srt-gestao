@@ -5,7 +5,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use super::ShiftRepository;
-use crate::domain::{Evolution, Handover, Shift};
+use crate::domain::{Evolution, Handover, Shift, ShiftType};
 
 #[derive(Debug, Error)]
 pub enum AppError {
@@ -43,6 +43,19 @@ impl ShiftService {
         date: NaiveDate,
     ) -> Result<Vec<Shift>, AppError> {
         Ok(self.repository.list_shifts(unit_id, date).await?)
+    }
+
+    pub async fn create_shift(
+        &self,
+        unit_id: Uuid,
+        actor_id: Uuid,
+        date: NaiveDate,
+        shift_type: ShiftType,
+    ) -> Result<(Shift, bool), AppError> {
+        Ok(self
+            .repository
+            .create_shift(unit_id, actor_id, date, shift_type)
+            .await?)
     }
 
     pub async fn list_handovers(

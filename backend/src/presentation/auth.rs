@@ -163,6 +163,7 @@ fn write_resource(request: &Request<Body>) -> Option<ProtectedWrite> {
     let path = request.uri().path();
     let method = request.method();
     match (method, path) {
+        (&axum::http::Method::POST, "/api/shifts") => Some(ProtectedWrite::Handover),
         (&axum::http::Method::POST, "/api/compliance/pas") => Some(ProtectedWrite::Pas),
         (&axum::http::Method::POST, "/api/residents") => Some(ProtectedWrite::ResidentManagement),
         (&axum::http::Method::PATCH, path) if path.starts_with("/api/residents/") => {
@@ -299,6 +300,20 @@ mod tests {
 
         assert_eq!(resource, ProtectedWrite::Prescription);
         assert!(!Role::Caregiver.can_write(resource));
+        assert!(Role::TechnicalStaff.can_write(resource));
+    }
+
+    #[test]
+    fn opening_shifts_uses_handover_rbac() {
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/shifts")
+            .body(Body::empty())
+            .expect("valid request");
+        let resource = write_resource(&request).expect("shift creation route is protected");
+
+        assert_eq!(resource, ProtectedWrite::Handover);
+        assert!(Role::Caregiver.can_write(resource));
         assert!(Role::TechnicalStaff.can_write(resource));
     }
 

@@ -2,11 +2,18 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use uuid::Uuid;
 
-use crate::domain::{Evolution, Handover, Shift};
+use crate::domain::{Evolution, Handover, Shift, ShiftType};
 
 #[async_trait]
 pub trait ShiftRepository: Send + Sync {
     async fn list_shifts(&self, unit_id: Uuid, date: NaiveDate) -> Result<Vec<Shift>, sqlx::Error>;
+    async fn create_shift(
+        &self,
+        unit_id: Uuid,
+        actor_id: Uuid,
+        date: NaiveDate,
+        shift_type: ShiftType,
+    ) -> Result<(Shift, bool), sqlx::Error>;
     async fn list_handovers(
         &self,
         unit_id: Uuid,

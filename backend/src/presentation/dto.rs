@@ -6,7 +6,10 @@ use crate::{
     application::compliance::{CompletePasInput, CreateAttendanceInput, CreatePasInput},
     application::medications::{AdministrationInput, PrescriptionInput},
     domain::compliance::{CriticalPendencyKind, PasPlanType},
-    domain::medications::{AdministrationStatus, PrescriptionStatus, StockMovementOperation},
+    domain::{
+        medications::{AdministrationStatus, PrescriptionStatus, StockMovementOperation},
+        ShiftType,
+    },
 };
 
 #[derive(Deserialize)]
@@ -89,6 +92,12 @@ impl From<TechnicalAttendanceWrite> for CreateAttendanceInput {
 pub struct ShiftQuery {
     pub unit_id: Option<Uuid>,
     pub date: chrono::NaiveDate,
+}
+
+#[derive(Deserialize)]
+pub struct CreateShiftWrite {
+    pub shift_date: NaiveDate,
+    pub shift_type: ShiftType,
 }
 
 #[derive(Deserialize)]
