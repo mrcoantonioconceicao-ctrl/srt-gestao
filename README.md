@@ -116,7 +116,8 @@ Configure localmente:
 - `JWT_TTL_SECONDS`: validade do token, por padrão `3600`.
 - `GEMINI_API_KEY`: opcional para iniciar o servidor; obrigatória para usar
   `POST /api/medications/scan-label`. Mantenha-a somente em configuração local
-  ignorada pelo Git ou em um secret manager. Não a imprima nem a compartilhe.
+  ignorada pelo Git ou em um secret manager. O scanner usa o endpoint global do
+  Vertex AI Express Mode e o header `x-goog-api-key`. Não a imprima nem a compartilhe.
 
 Inicie o backend:
 

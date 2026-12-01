@@ -27,6 +27,7 @@ function todayLocal(): string {
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(loadSession);
+  const [sessionNotice, setSessionNotice] = useState("");
   const [loginError, setLoginError] = useState("");
   const [date, setDate] = useState(todayLocal);
   const [activeModule, setActiveModule] = useState<
@@ -91,6 +92,7 @@ export default function App() {
     const expireSession = () => {
       clearSession();
       setSession(null);
+      setSessionNotice("Sua sessão expirou ou deixou de ser válida. Entre novamente.");
     };
     window.addEventListener("srt-auth-expired", expireSession);
     return () => window.removeEventListener("srt-auth-expired", expireSession);
@@ -99,6 +101,7 @@ export default function App() {
   function handleLogin(value: AuthSession) {
     saveSession(value);
     setSession(value);
+    setSessionNotice("");
   }
 
   function handleLogout() {
@@ -108,7 +111,7 @@ export default function App() {
 
   if (!session) {
     if (!devAutoLoginEnabled) {
-      return <LoginPage onLogin={handleLogin} />;
+      return <LoginPage onLogin={handleLogin} notice={sessionNotice} />;
     }
 
     return (
@@ -119,9 +122,9 @@ export default function App() {
             <span>SRT <strong>GESTÃO</strong></span>
           </header>
           <h1>Abrindo o dashboard</h1>
-          {loginError && (
+          {(sessionNotice || loginError) && (
             <div className="notice error-notice" role="alert">
-              {loginError}
+              {sessionNotice || loginError}
             </div>
           )}
         </section>

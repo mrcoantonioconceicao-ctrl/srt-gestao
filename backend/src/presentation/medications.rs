@@ -1,8 +1,8 @@
 use axum::{
-    Json,
     extract::{Extension, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
+    Json,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -162,21 +162,74 @@ impl IntoResponse for MedicationError {
 
 impl IntoResponse for MedicationLabelScanError {
     fn into_response(self) -> Response {
-        let (status, message) = match self {
-            MedicationLabelScanError::InvalidInput(message) => (StatusCode::BAD_REQUEST, message),
+        let response = match self {
+            MedicationLabelScanError::InvalidInput(message) => {
+                (StatusCode::BAD_REQUEST, json!({ "error": message }))
+            }
             MedicationLabelScanError::NotConfigured => (
                 StatusCode::SERVICE_UNAVAILABLE,
-                "leitura por imagem não está configurada",
+                json!({ "error": "leitura por imagem não está configurada; configure GEMINI_API_KEY" }),
             ),
             MedicationLabelScanError::ProviderUnavailable => (
                 StatusCode::BAD_GATEWAY,
-                "serviço de leitura temporariamente indisponível",
+                json!({ "error": "não foi possível conectar ao Gemini; verifique rede e acesso ao endpoint" }),
             ),
+            MedicationLabelScanError::ProviderRejected { status } => {
+                let message = match status {
+                    400 => format!(
+                        "Gemini rejeitou a solicitação (HTTP {status}); confira a credencial, o endpoint/modelo e o formato da imagem"
+                    ),
+                    401 | 403 => format!(
+                        "Gemini recusou autenticação ou permissão (HTTP {status}); confirme que GEMINI_API_KEY é uma chave válida do Vertex AI Express Mode com acesso ao modelo"
+                    ),
+                    404 => format!(
+                        "endpoint ou modelo Gemini não encontrado (HTTP {status}); confira a configuração do modelo"
+                    ),
+                    429 => format!(
+                        "limite de requisições do Gemini atingido (HTTP {status}); tente novamente mais tarde"
+                    ),
+                    500..=599 => format!(
+                        "Gemini está temporariamente indisponível (HTTP {status}); tente novamente mais tarde"
+                    ),
+                    _ => format!(
+                        "Gemini rejeitou a solicitação (HTTP {status}); confira endpoint e modelo configurados"
+                    ),
+                };
+                (
+                    StatusCode::BAD_GATEWAY,
+                    json!({ "error": message, "provider_status": status }),
+                )
+            }
             MedicationLabelScanError::InvalidResponse => (
                 StatusCode::BAD_GATEWAY,
-                "não foi possível interpretar a resposta de leitura",
+                json!({ "error": "Gemini respondeu, mas não foi possível interpretar a resposta estruturada" }),
             ),
         };
-        (status, Json(json!({ "error": message }))).into_response()
+        (response.0, Json(response.1)).into_response()
+    }
+}
+
+#[cfg(test)]
+mod scan_label_error_tests {
+    use axum::{body::to_bytes, http::StatusCode};
+    use serde_json::Value;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn provider_authentication_error_exposes_status_without_provider_body() {
+        let response = MedicationLabelScanError::ProviderRejected { status: 403 }.into_response();
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+
+        let body = to_bytes(response.into_body(), 1024)
+            .await
+            .expect("response body should be readable");
+        let payload: Value =
+            serde_json::from_slice(&body).expect("response body should be valid JSON");
+        assert_eq!(payload["provider_status"], 403);
+        assert!(payload["error"]
+            .as_str()
+            .expect("error should be text")
+            .contains("Gemini recusou autenticação"));
     }
 }

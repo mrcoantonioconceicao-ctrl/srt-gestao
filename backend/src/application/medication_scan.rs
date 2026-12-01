@@ -13,6 +13,8 @@ pub enum MedicationLabelScanError {
     NotConfigured,
     #[error("serviço de leitura temporariamente indisponível")]
     ProviderUnavailable,
+    #[error("Gemini rejeitou a solicitação com HTTP {status}")]
+    ProviderRejected { status: u16 },
     #[error("resposta inválida do serviço de leitura")]
     InvalidResponse,
 }

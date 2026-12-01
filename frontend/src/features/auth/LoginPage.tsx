@@ -5,6 +5,7 @@ import type { AuthSession, AuthUser } from "../../auth/session";
 
 type Props = {
   onLogin: (session: AuthSession) => void;
+  notice?: string;
 };
 
 type LoginResponse = {
@@ -17,7 +18,7 @@ function errorMetrics(error: unknown): RequestMetrics | null {
   return error instanceof ApiError ? error.metrics : null;
 }
 
-export default function LoginPage({ onLogin }: Props) {
+export default function LoginPage({ onLogin, notice }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -71,6 +72,7 @@ export default function LoginPage({ onLogin }: Props) {
         <p className="eyebrow">ACESSO SEGURO</p>
         <h1>Entrar na unidade</h1>
         <p className="subtitle">Use sua conta para acessar os módulos operacionais.</p>
+        {notice && <div className="notice error-notice" role="alert">{notice}</div>}
         <form className="login-form" onSubmit={submit}>
           <label className="field">
             <span>E-mail</span>

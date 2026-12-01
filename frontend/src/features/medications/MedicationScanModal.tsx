@@ -49,6 +49,20 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Não foi possível concluir a operação";
 }
 
+function scanErrorMessage(error: unknown): string {
+  if (!(error instanceof ApiError)) return errorMessage(error);
+  if (error.status === 401) {
+    return "A sessão expirou ou deixou de ser válida. Entre novamente para continuar.";
+  }
+  if (error.status === 403) {
+    return "Sua conta não tem permissão para ler ou cadastrar medicações nesta unidade.";
+  }
+  if (error.status === undefined) {
+    return `Não foi possível conectar à API de leitura: ${error.message}`;
+  }
+  return `Falha HTTP ${error.status} na leitura: ${error.message}`;
+}
+
 function errorMetrics(error: unknown): RequestMetrics | null {
   return error instanceof ApiError ? error.metrics : null;
 }
@@ -212,7 +226,7 @@ export default function MedicationScanModal({
       onMetrics(metrics);
       if (data.barcode) onBarcodeDetected(data.barcode);
     } catch (cause) {
-      setError(errorMessage(cause));
+      setError(scanErrorMessage(cause));
       const metrics = errorMetrics(cause);
       if (metrics) onMetrics(metrics);
     } finally {

@@ -15,6 +15,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly metrics: RequestMetrics,
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -73,7 +74,11 @@ export async function request<T>(
   try {
     data = raw ? JSON.parse(raw) : null;
   } catch {
-    throw new ApiError("A API retornou uma resposta inválida", metrics);
+    throw new ApiError(
+      `A API retornou uma resposta inválida (HTTP ${response.status})`,
+      metrics,
+      response.status,
+    );
   }
 
   if (!response.ok) {
@@ -84,7 +89,7 @@ export async function request<T>(
       typeof data.error === "string"
         ? data.error
         : `Falha HTTP ${response.status}`;
-    throw new ApiError(message, metrics);
+    throw new ApiError(message, metrics, response.status);
   }
 
   return { data: data as T, metrics };
@@ -143,7 +148,7 @@ export async function download(
     } catch {
       // Keep the HTTP status when the server does not return a JSON error.
     }
-    throw new ApiError(message, metrics);
+    throw new ApiError(message, metrics, response.status);
   }
   return { data: blob, metrics };
 }

@@ -1,7 +1,7 @@
 use async_trait::async_trait;
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::Client;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::{
     application::medication_scan::{MedicationLabelScanError, MedicationLabelScanner},
@@ -9,7 +9,7 @@ use crate::{
 };
 
 const GEMINI_ENDPOINT: &str =
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+    "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent";
 
 pub struct GeminiLabelScanner {
     client: Client,
@@ -105,8 +105,12 @@ impl MedicationLabelScanner for GeminiLabelScanner {
                 MedicationLabelScanError::ProviderUnavailable
             })?;
         if !response.status().is_success() {
-            tracing::warn!(status = %response.status(), "Gemini rejected medication label request");
-            return Err(MedicationLabelScanError::ProviderUnavailable);
+            let status = response.status().as_u16();
+            tracing::warn!(
+                provider_status = status,
+                "Gemini rejected medication label request"
+            );
+            return Err(MedicationLabelScanError::ProviderRejected { status });
         }
 
         let response: Value = response.json().await.map_err(|error| {
